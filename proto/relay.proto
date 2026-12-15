@@ -75,8 +75,9 @@ message PointerButton {
   ButtonAction action = 2;
 }
 
-// Scroll deltas in pixels. Positive dy scrolls content up (like moving the
-// wheel away from you); positive dx scrolls content left.
+// Scroll deltas in pixels. Positive dy moves the view toward the top of the
+// document (content moves down), like turning a wheel away from you.
+// Positive dx moves the view toward the left (content moves right).
 message Scroll {
   float dx = 1;
   float dy = 2;
