@@ -68,3 +68,5 @@ cd android && ./gradlew installDebug
   ```
 
   One-time setup: `rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-packager cargo-xwin`, `brew install llvm lld makensis protobuf`, and the Android release keystore in `~/.config/relay/` (`release.jks` + `release-keystore.txt`).
+
+  macOS builds are signed with a self-signed **Relay Local Signing** certificate from the login keychain (its key is backed up in `~/.config/relay/sign.key`). A stable certificate keeps the Accessibility permission across updates; ad-hoc signatures tie it to one exact build. Not notarized: open the app the first time with right-click → Open.
