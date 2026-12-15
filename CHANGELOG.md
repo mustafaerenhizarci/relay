@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/mustafaerenhizarci/relay/compare/v0.1.1...v0.1.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **macos:** sign with a stable certificate so Accessibility permission survives updates ([#11](https://github.com/mustafaerenhizarci/relay/issues/11)) ([4d00f4d](https://github.com/mustafaerenhizarci/relay/commit/4d00f4dd201caa6ff44f661262b5eacb54a982f4))
+
 ## [0.1.1](https://github.com/mustafaerenhizarci/relay/compare/v0.1.0...v0.1.1) (2026-12-15)
 
 
