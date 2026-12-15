@@ -52,7 +52,8 @@ impl Server {
         #[allow(deprecated)]
         let provider = rustls::crypto::ring::default_provider();
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
-            .with_protocol_versions(&[&rustls::version::TLS13])?
+            // TLS 1.2 too: Android 9 (minSdk 28) has no TLS 1.3.
+            .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])?
             .with_no_client_auth()
             .with_single_cert(
                 vec![CertificateDer::from(cert_der)],
