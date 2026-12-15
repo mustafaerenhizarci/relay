@@ -3512,6 +3512,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -4491,7 +4492,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay-agent"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "hex",
@@ -4519,7 +4520,7 @@ dependencies = [
 
 [[package]]
 name = "relay-core"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "chacha20poly1305",
@@ -4539,11 +4540,15 @@ dependencies = [
 
 [[package]]
 name = "relay-platform"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "parking_lot",
+ "png",
  "tracing",
  "windows 0.101.0",
 ]

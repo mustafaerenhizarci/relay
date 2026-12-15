@@ -126,7 +126,7 @@ private fun MainScreen(app: RelayApp, hosts: List<Host>, state: ConnState, onPai
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     Tab.TOUCHPAD -> TouchpadScreen(app.client, settings, shown.os)
-                    Tab.APPS -> AppsScreen()
+                    Tab.APPS -> AppsScreen(app.client, shown.os, settings.haptics)
                     Tab.MEDIA -> VolumeScreen(app.client, volume)
                     Tab.MORE -> MoreScreen(
                         hosts = hosts,

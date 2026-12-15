@@ -33,6 +33,8 @@ message ClientMessage {
     VolumeStep volume_step = 19;
     MuteSet mute = 20;
     Ping ping = 21;
+    WatchApps watch_apps = 22;
+    AppAction app_action = 23;
   }
 }
 
@@ -148,6 +150,23 @@ message MuteSet {
 
 message Ping {}
 
+// Start (or stop) receiving AppList pushes while the Apps screen is open.
+message WatchApps {
+  bool enabled = 1;
+}
+
+enum AppActionKind {
+  APP_ACTION_ACTIVATE = 0;    // bring to front (restore if minimized)
+  APP_ACTION_FULLSCREEN = 1;  // toggle fullscreen / maximized
+  APP_ACTION_CLOSE = 2;       // ask the app to quit / close the window
+  APP_ACTION_FORCE_QUIT = 3;  // kill the process
+}
+
+message AppAction {
+  string app_id = 1;
+  AppActionKind kind = 2;
+}
+
 // ---------- PC -> Phone ----------
 
 message ServerMessage {
@@ -160,6 +179,7 @@ message ServerMessage {
     Pong pong = 14;
     Error error = 15;
     AgentState agent = 16;
+    AppList apps = 17;
   }
 }
 
@@ -201,6 +221,21 @@ message AgentState {
 }
 
 message Pong {}
+
+// A running app (macOS) or top-level window (Windows).
+message App {
+  string id = 1;          // opaque, stable while the app/window lives
+  string name = 2;        // app name
+  string title = 3;       // window title, if any
+  bool active = 4;        // frontmost
+  // PNG, 96x96. Sent once per id per connection; empty afterwards (the phone
+  // keeps the icon it already has).
+  bytes icon_png = 5;
+}
+
+message AppList {
+  repeated App apps = 1;  // in a stable order (most recently used first)
+}
 
 message Error {
   string message = 1;

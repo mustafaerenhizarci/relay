@@ -6,12 +6,15 @@ use anyhow::{Context, Result, bail};
 use rand::RngExt;
 use relay_core::frame::{read_frame, write_frame};
 use relay_core::proto::v1::{
-    self as pb, AgentState, AuthResult, ClientMessage, HelloAck, PairResult, Pong, ServerMessage,
-    VolumeState, client_message::Payload as C, server_message::Payload as S,
+    self as pb, AgentState, AppList, AuthResult, ClientMessage, HelloAck, PairResult, Pong,
+    ServerMessage, VolumeState, client_message::Payload as C, server_message::Payload as S,
 };
 use relay_core::udp_crypto::Opener;
-use relay_platform::{Button, ButtonAction, Key, KeyTarget, Modifiers, Platform};
+use relay_platform::{
+    AppActionKind, AppInfo, Button, ButtonAction, Key, KeyTarget, Modifiers, Platform,
+};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +29,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const VOLUME_POLL: Duration = Duration::from_millis(500);
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
+const APPS_POLL: Duration = Duration::from_secs(1);
 
 pub struct Server {
     pub state: Shared,
@@ -259,6 +263,8 @@ impl Server {
 
         let mut volume_tick = tokio::time::interval(VOLUME_POLL);
         let mut permission_tick = tokio::time::interval(PERMISSION_POLL);
+        let mut apps_tick = tokio::time::interval(APPS_POLL);
+        let mut apps = AppWatch::default();
         let mut deadline = Box::pin(tokio::time::sleep(IDLE_TIMEOUT));
 
         loop {
@@ -266,6 +272,34 @@ impl Server {
                 msg = incoming.recv() => {
                     let msg = msg.context("connection closed")??;
                     deadline.as_mut().reset(tokio::time::Instant::now() + IDLE_TIMEOUT);
+                    match &msg.payload {
+                        Some(C::WatchApps(w)) => {
+                            apps.enabled = w.enabled;
+                            apps.last.clear();
+                            if w.enabled {
+                                self.push_apps(tx, &mut apps).await;
+                            }
+                            continue;
+                        }
+                        Some(C::AppAction(a)) => {
+                            let platform = self.platform.clone();
+                            let (id, kind) = (a.app_id.clone(), app_action(a.kind()));
+                            let result = tokio::task::spawn_blocking(move || platform.app_action(&id, kind))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            if let Err(message) = result {
+                                send(tx, msg.id, S::Error(pb::Error { message })).await;
+                            }
+                            if apps.enabled {
+                                // Reflect the change quickly (quit apps take a moment).
+                                tokio::time::sleep(Duration::from_millis(250)).await;
+                                self.push_apps(tx, &mut apps).await;
+                                apps_tick.reset();
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
                     if let Some(v) = self.dispatch(msg, tx).await {
                         last_volume = v;
                     }
@@ -285,6 +319,9 @@ impl Server {
                         app_state::notify_ui();
                         send(tx, 0, S::Agent(AgentState { input_permission: p })).await;
                     }
+                }
+                _ = apps_tick.tick(), if apps.enabled => {
+                    self.push_apps(tx, &mut apps).await;
                 }
                 _ = active_rx.changed() => {
                     if *active_rx.borrow() != session_id {
@@ -330,15 +367,74 @@ impl Server {
                 return Some(self.push_volume(tx, msg.id).await);
             }
             C::Ping(_) => send(tx, msg.id, S::Pong(Pong {})).await,
-            C::Hello(_) | C::Pair(_) | C::Auth(_) => {}
+            C::Hello(_) | C::Pair(_) | C::Auth(_) | C::WatchApps(_) | C::AppAction(_) => {}
         }
         None
+    }
+
+    /// Sends the app list if it changed; icons go out once per app.
+    async fn push_apps(&self, tx: &mpsc::Sender<ServerMessage>, watch: &mut AppWatch) {
+        let platform = self.platform.clone();
+        let sent = watch.icons_sent.clone();
+        let Ok((list, icons)) = tokio::task::spawn_blocking(move || {
+            let list = platform.list_apps();
+            let icons: Vec<Option<Vec<u8>>> = list
+                .iter()
+                .map(|a| {
+                    (!sent.contains(&a.id))
+                        .then(|| platform.app_icon(&a.id))
+                        .flatten()
+                })
+                .collect();
+            (list, icons)
+        })
+        .await
+        else {
+            return;
+        };
+        if list == watch.last && icons.iter().all(Option::is_none) {
+            return;
+        }
+        let apps = list
+            .iter()
+            .zip(icons)
+            .map(|(a, icon)| {
+                if icon.is_some() {
+                    watch.icons_sent.insert(a.id.clone());
+                }
+                pb::App {
+                    id: a.id.clone(),
+                    name: a.name.clone(),
+                    title: a.title.clone(),
+                    active: a.active,
+                    icon_png: icon.unwrap_or_default(),
+                }
+            })
+            .collect();
+        watch.last = list;
+        send(tx, 0, S::Apps(AppList { apps })).await;
     }
 
     async fn push_volume(&self, tx: &mpsc::Sender<ServerMessage>, reply_to: u32) -> (f32, bool) {
         let v = self.platform.volume();
         send_volume(tx, reply_to, v).await;
         v
+    }
+}
+
+#[derive(Default)]
+struct AppWatch {
+    enabled: bool,
+    last: Vec<AppInfo>,
+    icons_sent: HashSet<String>,
+}
+
+fn app_action(kind: pb::AppActionKind) -> AppActionKind {
+    match kind {
+        pb::AppActionKind::AppActionActivate => AppActionKind::Activate,
+        pb::AppActionKind::AppActionFullscreen => AppActionKind::Fullscreen,
+        pb::AppActionKind::AppActionClose => AppActionKind::Close,
+        pb::AppActionKind::AppActionForceQuit => AppActionKind::ForceQuit,
     }
 }
 
