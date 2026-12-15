@@ -1,8 +1,8 @@
-# Kumanda — Design
+# Relay — Design
 
 - Status: draft, awaiting owner approval
 - Date: 2026-12-15
-- Name: "Kumanda" (Turkish for "remote control"). Builder's call: Palmdeck, CouchPilot and Deskmote are already taken by similar projects. The name can still change cheaply before 1.0.
+- Name: "Relay" (chosen by the owner).
 
 ## 1. Intent
 
@@ -63,12 +63,12 @@ Control my macOS and Windows computers from my Android phone while I am at home,
 ### 7.1 Repo layout (monorepo, single version)
 
 ```
-kumanda/
-├─ proto/kumanda.proto            # single source of truth for the protocol
+relay/
+├─ proto/relay.proto            # single source of truth for the protocol
 ├─ desktop/                       # Cargo workspace
-│  ├─ crates/kumanda-core/        # protocol (prost), session, crypto, pairing store
-│  ├─ crates/kumanda-platform/    # trait Platform + macos/ + windows/ implementations
-│  └─ crates/kumanda-agent/       # binary: tokio runtime, tray, Slint UI, mDNS
+│  ├─ crates/relay-core/        # protocol (prost), session, crypto, pairing store
+│  ├─ crates/relay-platform/    # trait Platform + macos/ + windows/ implementations
+│  └─ crates/relay-agent/       # binary: tokio runtime, tray, Slint UI, mDNS
 ├─ android/                       # Gradle project, generates Kotlin from proto/
 ├─ docs/
 └─ .github/workflows/             # ci.yml, release-please.yml, release-artifacts.yml
@@ -76,9 +76,9 @@ kumanda/
 
 ### 7.2 Discovery and pairing
 
-- The agent advertises `_kumanda._tcp.local` over mDNS (crate `mdns-sd`); Android discovers it with `NsdManager`. Manual IP entry is the fallback.
+- The agent advertises `_relayrc._tcp.local` over mDNS (crate `mdns-sd`); Android discovers it with `NsdManager`. Manual IP entry is the fallback.
 - On first run the agent generates a long-lived self-signed TLS key pair (`rcgen`) and stores it in the OS config dir.
-- Pairing: the agent window shows a QR code with `kumanda://pair?host=…&port=…&fp=<sha256 cert fingerprint>&code=<one-time 128-bit secret>`. The phone scans it, connects over TLS, **pins the fingerprint**, and presents the one-time code. The agent issues a long-lived device token, stored in Android Keystore-backed storage. The agent keeps a list of paired devices that can be revoked from its window.
+- Pairing: the agent window shows a QR code with `relay://pair?host=…&port=…&fp=<sha256 cert fingerprint>&code=<one-time 128-bit secret>`. The phone scans it, connects over TLS, **pins the fingerprint**, and presents the one-time code. The agent issues a long-lived device token, stored in Android Keystore-backed storage. The agent keeps a list of paired devices that can be revoked from its window.
 - Unpaired connections are dropped after the TLS handshake; nothing is controllable without a valid token.
 
 ### 7.3 Channels
@@ -143,9 +143,9 @@ Bottom navigation with four tabs; the Touchpad opens by default (the main use ca
 - **SemVer, one version for the whole repo** (agent and Android always ship together; the protocol version is separate and checked at runtime). `0.x` until the core goals are done; `1.0.0` when they are polished.
 - `main` is protected; work happens on `feat/…`, `fix/…`, `chore/…` branches → PR → CI green → squash merge by the owner.
 - Conventional Commits. **release-please** (simple release type, `extra-files` bumping `desktop/Cargo.toml` workspace version and `android/gradle.properties` `VERSION_NAME`) keeps `CHANGELOG.md` and opens a release PR; merging it tags `vX.Y.Z` and creates the GitHub Release.
-- On release, GitHub Actions builds and attaches: `Kumanda-X.Y.Z-macos-arm64.dmg`, `-macos-x64.dmg`, `-windows-x64.msi` (via `cargo-wix` or `cargo-packager`), and `kumanda-X.Y.Z.apk` signed with a release keystore from GitHub Secrets.
+- On release, GitHub Actions builds and attaches: `Relay-X.Y.Z-macos-arm64.dmg`, `-macos-x64.dmg`, `-windows-x64.msi` (via `cargo-wix` or `cargo-packager`), and `relay-X.Y.Z.apk` signed with a release keystore from GitHub Secrets.
 - CI on every PR: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` on macOS + Windows runners; Android `lint` + `assembleDebug`; proto codegen consistency.
-- Per the owner's preference, no automated tests unless asked, beyond what CI already runs; protocol/crypto unit tests in `kumanda-core` are the exception worth proposing.
+- Per the owner's preference, no automated tests unless asked, beyond what CI already runs; protocol/crypto unit tests in `relay-core` are the exception worth proposing.
 
 ## 9. Roadmap
 
