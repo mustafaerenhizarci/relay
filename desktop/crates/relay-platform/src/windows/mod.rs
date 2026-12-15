@@ -1,0 +1,48 @@
+mod audio;
+mod input;
+mod keys;
+
+use crate::{Button, ButtonAction, KeyTarget, Modifiers, Platform};
+
+pub struct WinPlatform {
+    input: input::Input,
+}
+
+impl WinPlatform {
+    pub fn new() -> Self {
+        Self {
+            input: input::Input::new(),
+        }
+    }
+}
+
+impl Platform for WinPlatform {
+    fn move_pointer(&self, dx: f64, dy: f64) {
+        self.input.move_pointer(dx, dy);
+    }
+    fn button(&self, button: Button, action: ButtonAction) {
+        self.input.button(button, action);
+    }
+    fn scroll(&self, dx: f64, dy: f64) {
+        self.input.scroll(dx, dy);
+    }
+    fn type_text(&self, text: &str) {
+        self.input.type_text(text);
+    }
+    fn key(&self, key: KeyTarget, mods: Modifiers) {
+        self.input.key(key, mods);
+    }
+    fn volume(&self) -> (f32, bool) {
+        audio::get().unwrap_or((0.0, false))
+    }
+    fn set_volume(&self, level: f32) {
+        audio::set_volume(level.clamp(0.0, 1.0));
+    }
+    fn set_muted(&self, muted: bool) {
+        audio::set_muted(muted);
+    }
+    fn has_input_permission(&self) -> bool {
+        true
+    }
+    fn request_input_permission(&self) {}
+}

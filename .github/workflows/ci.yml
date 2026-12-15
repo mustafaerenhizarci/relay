@@ -1,9 +1,11 @@
 name: CI
 
+# PRs are checked locally with scripts/check.sh before merging; CI runs
+# after merge as a second opinion (notably the real Windows build).
 on:
-  pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -62,7 +64,7 @@ jobs:
           workspaces: desktop
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo build --workspace --release
+      - run: cargo build --workspace
 
   android:
     needs: changes
