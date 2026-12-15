@@ -1,5 +1,8 @@
 name: Release
 
+# Only tags and publishes releases (seconds). Installers are built locally
+# with scripts/release.sh and attached to the release.
+
 on:
   push:
     branches: [main]
@@ -11,103 +14,9 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
-    outputs:
-      created: ${{ steps.rp.outputs.release_created }}
-      tag: ${{ steps.rp.outputs.tag_name }}
-      version: ${{ steps.rp.outputs.version }}
     steps:
       - uses: googleapis/release-please-action@v4
         id: rp
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  # Artifacts are built in the same workflow because a release created with
-  # GITHUB_TOKEN does not trigger other workflows.
-  desktop:
-    needs: release-please
-    if: needs.release-please.outputs.created == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            format: dmg
-            suffix: macos-arm64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            format: dmg
-            suffix: macos-x64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            format: nsis
-            suffix: windows-x64
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: desktop
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: desktop
-          key: ${{ matrix.target }}
-      - run: cargo install cargo-packager --locked
-      - run: cargo build --release -p relay-agent --target ${{ matrix.target }}
-      - run: cargo packager --release -p relay-agent --target ${{ matrix.target }} --formats ${{ matrix.format }}
-      - name: Upload to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release-please.outputs.version }}
-        run: |
-          shopt -s nullglob
-          for f in target/packager/*.dmg target/packager/*-setup.exe; do
-            ext="${f##*.}"
-            out="Relay-${VERSION}-${{ matrix.suffix }}.${ext}"
-            cp "$f" "$out"
-            gh release upload "${{ needs.release-please.outputs.tag }}" "$out" --clobber
-          done
-
-  android:
-    needs: release-please
-    if: needs.release-please.outputs.created == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build signed APK
-        env:
-          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          RELAY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          RELAY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          RELAY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export RELAY_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-          else
-            echo "::warning::ANDROID_KEYSTORE_B64 is not set; the APK is signed with a debug key."
-          fi
-          ./gradlew --no-daemon assembleRelease
-      - name: Upload to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release-please.outputs.version }}
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk "Relay-${VERSION}-android.apk"
-          gh release upload "${{ needs.release-please.outputs.tag }}" "Relay-${VERSION}-android.apk" --clobber

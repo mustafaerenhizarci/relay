@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local quality gate, run before merging a PR (replaces waiting on PR CI).
+# Local quality gate, run before merging a PR (there is no GitHub CI).
 #   scripts/check.sh            # desktop + android
 #   scripts/check.sh desktop    # only the Rust workspace
 #   scripts/check.sh android    # only the Android app
@@ -17,9 +17,12 @@ if [[ "$what" == all || "$what" == desktop ]] && [[ -f desktop/Cargo.toml ]]; th
   (cd desktop && cargo clippy --workspace --all-targets -- -D warnings)
   step "desktop: build"
   (cd desktop && cargo build --workspace)
-  if rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-msvc; then
-    step "desktop: clippy relay-platform for Windows (cross-check)"
-    (cd desktop && cargo clippy -p relay-platform --target x86_64-pc-windows-msvc -- -D warnings)
+  if command -v cargo-xwin >/dev/null; then
+    step "desktop: clippy for Windows (cargo-xwin)"
+    export PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
+    (cd desktop && cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings)
+  else
+    echo "skipping the Windows check: cargo install cargo-xwin (and brew install llvm lld)"
   fi
 fi
 

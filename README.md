@@ -60,5 +60,11 @@ cd android && ./gradlew installDebug
 ## Contributing workflow
 
 - Branch from `main` (`feat/…`, `fix/…`, `chore/…`), use [Conventional Commits](https://www.conventionalcommits.org/), open a PR.
-- Before merging, run `scripts/check.sh` locally (fmt, clippy, builds, Windows cross-check, Android lint). CI repeats the checks on `main` after merge, including a real Windows build.
-- Releases are cut by [release-please](https://github.com/googleapis/release-please): merging its release PR tags the version, publishes the GitHub Release and attaches installers for every platform.
+- Before merging, run `scripts/check.sh` locally: fmt, clippy (macOS and Windows via `cargo-xwin`), builds and Android lint. There is no GitHub CI.
+- Releases are cut by [release-please](https://github.com/googleapis/release-please): merging its release PR tags the version and publishes the GitHub Release. Then build and attach the installers locally:
+
+  ```sh
+  git pull && git checkout vX.Y.Z && scripts/release.sh
+  ```
+
+  One-time setup: `rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-packager cargo-xwin`, `brew install llvm lld makensis protobuf`, and the Android release keystore in `~/.config/relay/` (`release.jks` + `release-keystore.txt`).

@@ -10,6 +10,9 @@ android/.kotlin/
 *.iml
 *.jks
 *.keystore
+# Release builds
+dist/
+
 # OS / tools
 .DS_Store
 .superpowers/
