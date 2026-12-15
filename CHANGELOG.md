@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/mustafaerenhizarci/relay/compare/v0.1.2...v0.2.0) (2026-12-15)
+
+
+### Features
+
+* open apps — list, bring to front, fullscreen, quit ([#13](https://github.com/mustafaerenhizarci/relay/issues/13)) ([4b205b0](https://github.com/mustafaerenhizarci/relay/commit/4b205b013c046be94680c9b87ec62992216e296f))
+
 ## [0.1.2](https://github.com/mustafaerenhizarci/relay/compare/v0.1.1...v0.1.2) (2026-12-15)
 
 
