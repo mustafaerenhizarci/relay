@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (2026-12-15)
+
+
+### Features
+
+* **android:** pairing, touchpad, keyboard and volume ([#4](https://github.com/mustafaerenhizarci/relay/issues/4)) ([eca3be2](https://github.com/mustafaerenhizarci/relay/commit/eca3be234a86a357a0e7919f7dc0c2d877fd4a4a))
+* desktop agent for macOS and Windows ([#3](https://github.com/mustafaerenhizarci/relay/issues/3)) ([66a0af6](https://github.com/mustafaerenhizarci/relay/commit/66a0af62fe5e0969d191cdfd88493d36bcd9a792))
+
+
+### Bug Fixes
+
+* **agent:** accept TLS 1.2 so Android 9 phones can connect ([#5](https://github.com/mustafaerenhizarci/relay/issues/5)) ([471cc8d](https://github.com/mustafaerenhizarci/relay/commit/471cc8d9427af07513b424ff55db14c452af4d31))
