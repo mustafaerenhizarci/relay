@@ -47,6 +47,11 @@ package() { # <target> <format> <suffix> <ext>
   cp "$out" "$dist/Relay-$version-$suffix.$ext"
 }
 
+if ! security find-identity 2>/dev/null | grep -q "Relay Local Signing"; then
+  echo "error: the 'Relay Local Signing' certificate is missing from the login keychain (see README)." >&2
+  exit 1
+fi
+
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   step "macOS $target"
   (cd desktop && cargo build --release -p relay-agent --target "$target")
