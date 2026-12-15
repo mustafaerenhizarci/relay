@@ -10,9 +10,17 @@
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false,
       "extra-files": [
-        { "type": "toml", "path": "desktop/Cargo.toml", "jsonpath": "$.workspace.package.version" },
-        { "type": "generic", "path": "android/gradle.properties" }
-      ]
+        {
+          "type": "toml",
+          "path": "desktop/Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "generic",
+          "path": "android/gradle.properties"
+        }
+      ],
+      "initial-version": "0.1.0"
     }
   }
 }
