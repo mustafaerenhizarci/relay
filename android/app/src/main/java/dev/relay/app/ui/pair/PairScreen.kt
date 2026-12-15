@@ -167,7 +167,7 @@ fun PairScreen(
                             leadingContent = { Icon(host.os.icon(), null) },
                             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             modifier = Modifier.clickable { onConnect(host) },
-                        ) { Text(host.name) }
+                        ) { Text(host.displayName) }
                     }
                     unpaired.forEach { d ->
                         ListItem(

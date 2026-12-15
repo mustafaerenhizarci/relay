@@ -27,10 +27,16 @@ data class Host(
     val token: ByteArray,
     val os: HostOs = HostOs.UNKNOWN,
     val lastUsed: Long = 0,
+    /** Name chosen on the phone; overrides the computer's own name. */
+    val customName: String? = null,
 ) {
+    /** What the UI shows. */
+    val displayName: String get() = customName?.takeIf { it.isNotBlank() } ?: name
+
     override fun equals(other: Any?) = other is Host && other.fingerprint == fingerprint &&
         other.address == address && other.port == port && other.name == name &&
-        other.os == os && other.lastUsed == lastUsed && other.tokenId == tokenId
+        other.os == os && other.lastUsed == lastUsed && other.tokenId == tokenId &&
+        other.customName == customName
     override fun hashCode() = fingerprint.hashCode()
 }
 
@@ -43,6 +49,11 @@ class HostStore(context: Context) {
     fun upsert(host: Host) {
         val list = _hosts.value.filterNot { it.fingerprint == host.fingerprint } + host
         save(list.sortedByDescending { it.lastUsed })
+    }
+
+    fun rename(fingerprint: String, name: String?) {
+        val host = find(fingerprint) ?: return
+        upsert(host.copy(customName = name?.trim()?.takeIf { it.isNotEmpty() }))
     }
 
     fun remove(fingerprint: String) = save(_hosts.value.filterNot { it.fingerprint == fingerprint })
@@ -61,7 +72,8 @@ class HostStore(context: Context) {
                     .put("tokenId", h.tokenId)
                     .put("token", encrypt(h.token))
                     .put("os", h.os.name)
-                    .put("lastUsed", h.lastUsed),
+                    .put("lastUsed", h.lastUsed)
+                    .put("customName", h.customName ?: ""),
             )
         }
         prefs.edit().putString("list", json.toString()).apply()
@@ -84,6 +96,7 @@ class HostStore(context: Context) {
                     token = token,
                     os = runCatching { HostOs.valueOf(o.optString("os")) }.getOrDefault(HostOs.UNKNOWN),
                     lastUsed = o.optLong("lastUsed"),
+                    customName = o.optString("customName").ifBlank { null },
                 )
             }
         }.getOrDefault(emptyList())

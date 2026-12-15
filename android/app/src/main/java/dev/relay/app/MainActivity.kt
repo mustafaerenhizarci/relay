@@ -33,17 +33,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.discovery.start()
-        // Reconnect to the last computer when returning to the app.
-        val state = app.client.state.value
-        if (state is ConnState.Idle || state is ConnState.Failed) {
-            app.hosts.hosts.value.firstOrNull()?.let { app.client.connect(it) }
-        }
+        // Back from the background: reconnect to the computer in use.
+        app.client.resume()
     }
 
     override fun onStop() {
         super.onStop()
         app.discovery.stop()
-        if (!isChangingConfigurations) app.client.disconnect()
+        if (!isChangingConfigurations) app.client.suspendConnection()
     }
 
     /** Phone volume keys control the computer's volume while connected. */

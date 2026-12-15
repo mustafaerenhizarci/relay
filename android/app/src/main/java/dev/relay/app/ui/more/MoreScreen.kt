@@ -66,11 +66,11 @@ fun MoreScreen(
                     supportingContent = { Text(if (current) "Connected" else "Tap to connect") },
                     leadingContent = { Icon(host.os.icon(), null) },
                     trailingContent = {
-                        IconButton(onClick = { confirmForget = host }) { Icon(Icons.Rounded.DeleteOutline, "Forget ${host.name}") }
+                        IconButton(onClick = { confirmForget = host }) { Icon(Icons.Rounded.DeleteOutline, "Forget ${host.displayName}") }
                     },
                     colors = itemColors,
                     modifier = Modifier.clickable(enabled = !current) { onConnect(host) },
-                ) { Text(host.name) }
+                ) { Text(host.displayName) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             ListItem(
@@ -124,7 +124,7 @@ fun MoreScreen(
     confirmForget?.let { host ->
         AlertDialog(
             onDismissRequest = { confirmForget = null },
-            title = { Text("Forget ${host.name}?") },
+            title = { Text("Forget ${host.displayName}?") },
             text = { Text("You'll need to scan its QR code again to reconnect.") },
             confirmButton = {
                 TextButton(onClick = { onForget(host); confirmForget = null }) { Text("Forget") }
