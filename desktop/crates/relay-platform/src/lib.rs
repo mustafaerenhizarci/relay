@@ -69,7 +69,8 @@ pub trait Platform: Send + Sync {
     /// Relative pointer movement in pixels.
     fn move_pointer(&self, dx: f64, dy: f64);
     fn button(&self, button: Button, action: ButtonAction);
-    /// Scroll in pixels; positive `dy` scrolls content up, positive `dx` left.
+    /// Scroll in pixels; positive `dy` moves the view up (content down), positive
+    /// `dx` moves the view left (content right).
     fn scroll(&self, dx: f64, dy: f64);
     /// Types arbitrary Unicode text, independent of the keyboard layout.
     fn type_text(&self, text: &str);

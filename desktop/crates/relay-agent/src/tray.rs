@@ -35,8 +35,13 @@ impl Tray {
             }
         })));
 
-        let icon = TrayIconBuilder::new()
-            .with_icon_templated(icon()?)
+        let builder = TrayIconBuilder::new();
+        // macOS tints template images for light/dark menu bars.
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(icon()?);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(icon()?);
+        let icon = builder
             .with_tooltip("Relay")
             .with_menu(Box::new(menu))
             .build()?;
@@ -52,7 +57,8 @@ impl Tray {
 }
 
 /// Draws the tray glyph: a ring with a centre dot ("signal"), 44×44 RGBA.
-/// Black + alpha so macOS can tint it as a template image.
+/// macOS: black + alpha, tinted by the system as a template image.
+/// Windows: white glyph on an indigo disc, readable on light and dark taskbars.
 fn icon() -> Result<Icon> {
     const N: u32 = 44;
     let c = (N as f32 - 1.0) / 2.0;
@@ -60,16 +66,16 @@ fn icon() -> Result<Icon> {
     for y in 0..N {
         for x in 0..N {
             let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            // ring between r=14..19, dot r<=6, antialiased by 1px
-            let ring = coverage(d, 14.0, 19.0);
-            let dot = coverage(d, -1.0, 6.5);
-            let a = ring.max(dot);
-            let (r, g, b) = if cfg!(target_os = "macos") {
-                (0, 0, 0)
+            let glyph = coverage(d, 12.0, 16.5).max(coverage(d, -1.0, 6.0));
+            let px = if cfg!(target_os = "macos") {
+                let a = coverage(d, 14.0, 19.0).max(coverage(d, -1.0, 6.5));
+                [0, 0, 0, (a * 255.0) as u8]
             } else {
-                (255, 255, 255)
+                let disc = coverage(d, -1.0, 21.5);
+                let mix = |bg: f32| (bg + (255.0 - bg) * glyph) as u8;
+                [mix(91.0), mix(91.0), mix(240.0), (disc * 255.0) as u8]
             };
-            rgba.extend_from_slice(&[r, g, b, (a * 255.0) as u8]);
+            rgba.extend_from_slice(&px);
         }
     }
     Ok(Icon::from_rgba(rgba, N, N)?)
