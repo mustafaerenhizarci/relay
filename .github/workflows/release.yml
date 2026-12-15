@@ -97,8 +97,12 @@ jobs:
           RELAY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RELAY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          export RELAY_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export RELAY_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 is not set; the APK is signed with a debug key."
+          fi
           ./gradlew --no-daemon assembleRelease
       - name: Upload to release
         env:
