@@ -1,0 +1,215 @@
+// Relay wire protocol, v1.
+//
+// Control channel (TLS over TCP): every frame is a big-endian u32 length
+// followed by one encoded ClientMessage (phone -> PC) or ServerMessage
+// (PC -> phone). Maximum frame size is 1 MiB.
+//
+// Pointer channel (UDP): each datagram is
+//   token_id (u32 BE) | seq (u64 BE) | ChaCha20-Poly1305(PointerPacket)
+// with nonce = 4 zero bytes || seq (u64 BE) and the session key from
+// AuthResult. The PC replies with a single 0x01 byte (UdpAck) about once a
+// second so the phone knows UDP gets through.
+syntax = "proto3";
+
+package relay.v1;
+
+option java_package = "dev.relay.proto";
+option java_multiple_files = true;
+
+// ---------- Phone -> PC ----------
+
+message ClientMessage {
+  uint32 id = 1;
+  oneof payload {
+    Hello hello = 10;
+    PairRequest pair = 11;
+    AuthRequest auth = 12;
+    PointerMove move = 13;
+    PointerButton button = 14;
+    Scroll scroll = 15;
+    TextInput text = 16;
+    KeyPress key = 17;
+    VolumeSet volume_set = 18;
+    VolumeStep volume_step = 19;
+    MuteSet mute = 20;
+    Ping ping = 21;
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  string device_name = 3;
+}
+
+message PairRequest {
+  string code = 1;
+  string device_name = 2;
+}
+
+message AuthRequest {
+  uint32 token_id = 1;
+  bytes token = 2;
+}
+
+message PointerMove {
+  float dx = 1;
+  float dy = 2;
+}
+
+enum Button {
+  BUTTON_LEFT = 0;
+  BUTTON_RIGHT = 1;
+  BUTTON_MIDDLE = 2;
+}
+
+enum ButtonAction {
+  BUTTON_ACTION_CLICK = 0;
+  BUTTON_ACTION_DOWN = 1;
+  BUTTON_ACTION_UP = 2;
+  BUTTON_ACTION_DOUBLE_CLICK = 3;
+}
+
+message PointerButton {
+  Button button = 1;
+  ButtonAction action = 2;
+}
+
+// Scroll deltas in pixels. Positive dy scrolls content up (like moving the
+// wheel away from you); positive dx scrolls content left.
+message Scroll {
+  float dx = 1;
+  float dy = 2;
+}
+
+message TextInput {
+  string text = 1;
+}
+
+enum Key {
+  KEY_UNSPECIFIED = 0;
+  KEY_ENTER = 1;
+  KEY_BACKSPACE = 2;
+  KEY_TAB = 3;
+  KEY_ESCAPE = 4;
+  KEY_SPACE = 5;
+  KEY_DELETE = 6;
+  KEY_ARROW_LEFT = 7;
+  KEY_ARROW_RIGHT = 8;
+  KEY_ARROW_UP = 9;
+  KEY_ARROW_DOWN = 10;
+  KEY_HOME = 11;
+  KEY_END = 12;
+  KEY_PAGE_UP = 13;
+  KEY_PAGE_DOWN = 14;
+  KEY_F1 = 21;
+  KEY_F2 = 22;
+  KEY_F3 = 23;
+  KEY_F4 = 24;
+  KEY_F5 = 25;
+  KEY_F6 = 26;
+  KEY_F7 = 27;
+  KEY_F8 = 28;
+  KEY_F9 = 29;
+  KEY_F10 = 30;
+  KEY_F11 = 31;
+  KEY_F12 = 32;
+}
+
+// Modifier bitmask values.
+enum Modifier {
+  MODIFIER_NONE = 0;
+  MODIFIER_SHIFT = 1;
+  MODIFIER_CTRL = 2;
+  MODIFIER_ALT = 4;
+  MODIFIER_META = 8; // Cmd on macOS, Win on Windows
+}
+
+message KeyPress {
+  Key key = 1;
+  uint32 modifiers = 2; // bitmask of Modifier
+  // Optional: a printable character to press with modifiers (e.g. "c" for
+  // Cmd+C). When set, `key` is ignored.
+  string character = 3;
+}
+
+message VolumeSet {
+  float level = 1; // 0.0 ..= 1.0
+}
+
+message VolumeStep {
+  float delta = 1; // e.g. +0.0625 / -0.0625
+}
+
+message MuteSet {
+  bool muted = 1;
+}
+
+message Ping {}
+
+// ---------- PC -> Phone ----------
+
+message ServerMessage {
+  uint32 reply_to = 1; // id of the ClientMessage this answers, 0 for pushes
+  oneof payload {
+    HelloAck hello = 10;
+    PairResult pair = 11;
+    AuthResult auth = 12;
+    VolumeState volume = 13;
+    Pong pong = 14;
+    Error error = 15;
+    AgentState agent = 16;
+  }
+}
+
+enum Os {
+  OS_UNSPECIFIED = 0;
+  OS_MACOS = 1;
+  OS_WINDOWS = 2;
+}
+
+message HelloAck {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  string host_name = 3;
+  Os os = 4;
+}
+
+message PairResult {
+  bool ok = 1;
+  uint32 token_id = 2;
+  bytes token = 3;
+  string message = 4;
+}
+
+message AuthResult {
+  bool ok = 1;
+  uint32 udp_port = 2;
+  bytes session_key = 3; // 32 bytes
+  string message = 4;
+}
+
+message VolumeState {
+  float level = 1;
+  bool muted = 2;
+}
+
+// Agent-side state the phone should surface (e.g. missing permissions).
+message AgentState {
+  bool input_permission = 1;
+}
+
+message Pong {}
+
+message Error {
+  string message = 1;
+}
+
+// ---------- UDP payload ----------
+
+message PointerPacket {
+  oneof payload {
+    PointerMove move = 1;
+    Scroll scroll = 2;
+  }
+}
