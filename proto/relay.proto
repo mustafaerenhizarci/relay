@@ -35,6 +35,9 @@ message ClientMessage {
     Ping ping = 21;
     WatchApps watch_apps = 22;
     AppAction app_action = 23;
+    ClipboardGet clipboard_get = 24;
+    ClipboardSet clipboard_set = 25;
+    MediaKey media = 26;
   }
 }
 
@@ -160,11 +163,32 @@ enum AppActionKind {
   APP_ACTION_FULLSCREEN = 1;  // toggle fullscreen / maximized
   APP_ACTION_CLOSE = 2;       // ask the app to quit / close the window
   APP_ACTION_FORCE_QUIT = 3;  // kill the process
+  APP_ACTION_MOVE_TO_DISPLAY = 4;  // move the window to `display_id`
 }
 
 message AppAction {
   string app_id = 1;
   AppActionKind kind = 2;
+  string display_id = 3;  // for APP_ACTION_MOVE_TO_DISPLAY
+}
+
+// Ask for the computer's clipboard text; answered with Clipboard.
+message ClipboardGet {}
+
+// Put text on the computer's clipboard; with `paste`, also press Cmd/Ctrl+V.
+message ClipboardSet {
+  string text = 1;
+  bool paste = 2;
+}
+
+enum MediaAction {
+  MEDIA_PLAY_PAUSE = 0;
+  MEDIA_NEXT = 1;
+  MEDIA_PREVIOUS = 2;
+}
+
+message MediaKey {
+  MediaAction action = 1;
 }
 
 // ---------- PC -> Phone ----------
@@ -180,6 +204,7 @@ message ServerMessage {
     Error error = 15;
     AgentState agent = 16;
     AppList apps = 17;
+    Clipboard clipboard = 18;
   }
 }
 
@@ -231,10 +256,27 @@ message App {
   // PNG, 96x96. Sent once per id per connection; empty afterwards (the phone
   // keeps the icon it already has).
   bytes icon_png = 5;
+  string display_id = 6;  // display showing its main window; empty if unknown
+}
+
+// A connected screen, in the computer's global coordinates (points / pixels).
+message Display {
+  string id = 1;
+  string name = 2;
+  bool primary = 3;
+  int32 x = 4;
+  int32 y = 5;
+  int32 width = 6;
+  int32 height = 7;
 }
 
 message AppList {
   repeated App apps = 1;  // in a stable order (most recently used first)
+  repeated Display displays = 2;
+}
+
+message Clipboard {
+  string text = 1;
 }
 
 message Error {

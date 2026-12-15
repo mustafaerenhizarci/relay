@@ -4492,9 +4492,10 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay-agent"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "hex",
  "local-ip-address",
  "mdns-sd",
@@ -4520,7 +4521,7 @@ dependencies = [
 
 [[package]]
 name = "relay-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chacha20poly1305",
@@ -4540,7 +4541,7 @@ dependencies = [
 
 [[package]]
 name = "relay-platform"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",

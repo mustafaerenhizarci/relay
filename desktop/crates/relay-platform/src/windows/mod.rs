@@ -3,7 +3,10 @@ mod audio;
 mod input;
 mod keys;
 
-use crate::{AppActionKind, AppInfo, Button, ButtonAction, KeyTarget, Modifiers, Platform};
+use crate::{
+    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, KeyTarget, MediaAction, Modifiers,
+    Platform,
+};
 
 pub struct WinPlatform {
     input: input::Input,
@@ -54,5 +57,11 @@ impl Platform for WinPlatform {
     }
     fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String> {
         apps::action(id, action)
+    }
+    fn displays(&self) -> Vec<DisplayInfo> {
+        apps::displays()
+    }
+    fn media(&self, action: MediaAction) {
+        apps::media(action);
     }
 }

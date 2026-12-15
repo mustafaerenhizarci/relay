@@ -1,8 +1,15 @@
-//! Developer check: lists switchable apps and writes the first icon to a file.
+//! Developer check: lists displays and switchable apps, and writes the first
+//! app icon to a file.
 //!   cargo run -p relay-platform --example apps [out.png]
 
 fn main() {
     let p = relay_platform::platform();
+    for d in p.displays() {
+        println!(
+            "display {} {:?} primary={} {}x{} at {},{}",
+            d.id, d.name, d.primary, d.width, d.height, d.x, d.y
+        );
+    }
     let apps = p.list_apps();
     for a in &apps {
         println!(

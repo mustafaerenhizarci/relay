@@ -1,6 +1,5 @@
 package dev.relay.app.ui.touchpad
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,19 +39,29 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.relay.app.data.HostOs
 import dev.relay.app.data.TouchSettings
 import dev.relay.app.net.RelayClient
+import dev.relay.app.ui.common.rememberHaptics
+import dev.relay.proto.Key
+import dev.relay.proto.Modifier as Mod
+import kotlinx.coroutines.delay
 import dev.relay.proto.Button
 import dev.relay.proto.ButtonAction
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, modifier: Modifier = Modifier) {
-    val view = LocalView.current
+    val haptics = rememberHaptics(settings.haptics)
+    var gestureLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(gestureLabel) {
+        if (gestureLabel != null) {
+            delay(900)
+            gestureLabel = null
+        }
+    }
     var keyboardOpen by rememberSaveable { mutableStateOf(false) }
     var touched by rememberSaveable { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
@@ -64,23 +74,29 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
         imeWasVisible = imeVisible
     }
 
-    fun haptic() {
-        if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-    }
+    fun haptic() = haptics.click()
 
-    val actions = remember(client, settings) {
+    val actions = remember(client, settings, os, haptics) {
         object : TouchpadActions {
             override fun move(dx: Float, dy: Float) = client.move(dx, dy)
             override fun scroll(dx: Float, dy: Float) = client.scroll(dx, dy)
             override fun click(button: Button) {
-                haptic()
+                if (button == Button.BUTTON_LEFT) haptics.click() else haptics.heavy()
                 client.button(button, ButtonAction.BUTTON_ACTION_CLICK)
             }
             override fun dragStart() {
-                haptic()
+                haptics.heavy()
                 client.button(Button.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DOWN)
             }
-            override fun dragEnd() = client.button(Button.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_UP)
+            override fun dragEnd() {
+                haptics.tick()
+                client.button(Button.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_UP)
+            }
+            override fun scrollDetent() = haptics.tick()
+            override fun gesture(gesture: Gesture) {
+                haptics.heavy()
+                gestureLabel = runGesture(client, os, gesture)
+            }
         }
     }
 
@@ -108,12 +124,22 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
             contentAlignment = Alignment.Center,
         ) {
             DotGrid()
+            gestureLabel?.let { label ->
+                Surface(
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+            }
             val hintAlpha by animateFloatAsState(if (touched) 0f else 1f, label = "hint")
             if (hintAlpha > 0f) {
                 Column(Modifier.alpha(hintAlpha), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Touchpad", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nDouble-tap and hold to drag",
+                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click · Pinch to zoom\nDouble-tap and hold to drag\nThree-finger swipe for windows and desktops",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -148,7 +174,32 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
             }
         }
 
-        KeyboardBar(client, os, keyboardOpen)
+        KeyboardBar(client, os, keyboardOpen, haptics)
+    }
+}
+
+/** Sends the OS shortcut behind a touchpad gesture; returns a label to flash. */
+private fun runGesture(client: RelayClient, os: HostOs, gesture: Gesture): String {
+    val ctrl = Mod.MODIFIER_CTRL_VALUE
+    val meta = Mod.MODIFIER_META_VALUE
+    return if (os == HostOs.WINDOWS) {
+        when (gesture) {
+            Gesture.SWIPE_UP -> { client.key(Key.KEY_TAB, meta); "Task view" }
+            Gesture.SWIPE_DOWN -> { client.shortcut('d', meta); "Show desktop" }
+            Gesture.SWIPE_LEFT -> { client.key(Key.KEY_ARROW_RIGHT, meta or ctrl); "Next desktop" }
+            Gesture.SWIPE_RIGHT -> { client.key(Key.KEY_ARROW_LEFT, meta or ctrl); "Previous desktop" }
+            Gesture.ZOOM_IN -> { client.shortcut('=', ctrl); "Zoom in" }
+            Gesture.ZOOM_OUT -> { client.shortcut('-', ctrl); "Zoom out" }
+        }
+    } else {
+        when (gesture) {
+            Gesture.SWIPE_UP -> { client.key(Key.KEY_ARROW_UP, ctrl); "Mission Control" }
+            Gesture.SWIPE_DOWN -> { client.key(Key.KEY_ARROW_DOWN, ctrl); "App windows" }
+            Gesture.SWIPE_LEFT -> { client.key(Key.KEY_ARROW_RIGHT, ctrl); "Next desktop" }
+            Gesture.SWIPE_RIGHT -> { client.key(Key.KEY_ARROW_LEFT, ctrl); "Previous desktop" }
+            Gesture.ZOOM_IN -> { client.shortcut('=', meta); "Zoom in" }
+            Gesture.ZOOM_OUT -> { client.shortcut('-', meta); "Zoom out" }
+        }
     }
 }
 

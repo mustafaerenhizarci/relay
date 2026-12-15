@@ -16,9 +16,14 @@ Control your Mac or Windows PC from your Android phone over your home network: t
 | Touchpad: move, click, right click, scroll, drag | 0.1 |
 | Keyboard: any text (incl. non-Latin), special keys, shortcuts | 0.1 |
 | Volume, mute, phone volume keys control the PC | 0.1 |
-| Open apps: list with icons, bring to front, fullscreen / maximize, quit, force quit | 0.2 |
-| Media keys, sleep / lock / shutdown | 0.3 |
-| Shared clipboard, custom shortcut buttons, presentation mode | 0.4 |
+| Open apps: grid with icons, bring to front, fullscreen / maximize, quit, force quit | 0.2 |
+| Multiple screens: apps grouped by screen, move a window to another screen | 0.3 |
+| Media: play / pause, next, previous | 0.3 |
+| Keyboard extras: typed-text preview, copy / paste, paste the phone's clipboard | 0.3 |
+| Gestures: pinch to zoom, three-finger swipes (Mission Control / Task View, desktops), haptics | 0.3 |
+| Computer list on launch, quick switching, custom names, reconnect without re-pairing | 0.3 |
+| Sleep / lock / shutdown | 0.4 |
+| Custom shortcut buttons, presentation mode | 0.4 |
 | Send files, Wake-on-LAN, multiple computers | 0.5 |
 
 ## Install

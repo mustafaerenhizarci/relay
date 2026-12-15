@@ -10,6 +10,10 @@ import dev.relay.app.data.HostStore
 import dev.relay.proto.AppAction
 import dev.relay.proto.AppActionKind
 import dev.relay.proto.AuthRequest
+import dev.relay.proto.ClipboardGet
+import dev.relay.proto.ClipboardSet
+import dev.relay.proto.MediaAction
+import dev.relay.proto.MediaKey
 import dev.relay.proto.Button
 import dev.relay.proto.ButtonAction
 import dev.relay.proto.ClientMessage
@@ -66,7 +70,16 @@ enum class FailReason { UNPAIRED, PAIRING_REJECTED, UPDATE_NEEDED, UNREACHABLE }
 data class Volume(val level: Float, val muted: Boolean)
 
 /** A running app (macOS) or window (Windows) on the computer. */
-data class RemoteApp(val id: String, val name: String, val title: String, val active: Boolean)
+data class RemoteApp(
+    val id: String,
+    val name: String,
+    val title: String,
+    val active: Boolean,
+    val displayId: String,
+)
+
+/** A screen connected to the computer. */
+data class RemoteDisplay(val id: String, val name: String, val primary: Boolean, val width: Int, val height: Int)
 
 private class FatalError(val reason: FailReason, message: String) : Exception(message)
 
@@ -97,6 +110,14 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val errors: SharedFlow<String> = _errors
 
+    /** Screens connected to the computer (sent with the app list). */
+    private val _displays = MutableStateFlow<List<RemoteDisplay>>(emptyList())
+    val displays: StateFlow<List<RemoteDisplay>> = _displays.asStateFlow()
+
+    /** The computer's clipboard text, each time it is requested. */
+    private val _clipboard = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val clipboard: SharedFlow<String> = _clipboard
+
     @Volatile private var watchingApps = false
 
     private var connectionJob: Job? = null
@@ -108,15 +129,43 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
         val current = _state.value
         if (current is ConnState.Connected && current.host.fingerprint == host.fingerprint) return
         if (current is ConnState.Connecting && connectionJob?.isActive == true &&
-            current.hostName == host.name
+            current.hostName == host.displayName
         ) return
-        start(host.fingerprint, host.name, pairing = null)
+        desired = host.fingerprint
+        start(host.fingerprint, host.displayName, pairing = null)
     }
 
     /** Pairs with the computer from a scanned QR code, then stays connected. */
-    fun pair(info: PairingInfo) = start(info.fingerprint, info.name, pairing = info)
+    fun pair(info: PairingInfo) {
+        desired = info.fingerprint
+        start(info.fingerprint, info.name, pairing = info)
+    }
 
+    /**
+     * The computer the user chose to use; survives the app going to the
+     * background so [resume] can reconnect. Null on a cold start, where the
+     * computer list is shown instead.
+     */
+    @Volatile private var desired: String? = null
+
+    /** Ends the connection; the user is done with this computer. */
     fun disconnect() {
+        desired = null
+        stop()
+    }
+
+    /** Drops the connection while the app is in the background. */
+    fun suspendConnection() = stop()
+
+    /** Reconnects to the computer in use before the app went to the background. */
+    fun resume() {
+        val fp = desired ?: return
+        val s = _state.value
+        if (s is ConnState.Connected || (s is ConnState.Connecting && connectionJob?.isActive == true)) return
+        store.find(fp)?.let { connect(it) }
+    }
+
+    private fun stop() {
         val job = connectionJob
         connectionJob = null
         scope.launch { job?.cancelAndJoin() }
@@ -147,7 +196,8 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
                 runSession(fingerprint, pending)
                 attempt = 0
             } catch (e: FatalError) {
-                if (e.reason == FailReason.UNPAIRED) store.remove(fingerprint)
+                // Keep the saved computer even when it refuses this phone:
+                // pairing again replaces its token; forgetting is the user's call.
                 _state.value = ConnState.Failed(e.reason, e.message.orEmpty())
                 return
             } catch (e: IOException) {
@@ -204,7 +254,7 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
 
             // Pair (first time only)
             var host = saved
-            if (pairing != null && host == null) {
+            if (pairing != null) {
                 output.writeClientMessage(msg {
                     setPair(PairRequest.newBuilder().setCode(pairing.code).setDeviceName(deviceName()))
                 })
@@ -223,6 +273,7 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
                     tokenId = r.pair.tokenId,
                     token = r.pair.token.toByteArray(),
                     os = os,
+                    customName = saved?.customName,
                 )
                 store.upsert(host)
             }
@@ -237,7 +288,7 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
             if (!auth.hasAuth() || !auth.auth.ok) {
                 throw FatalError(
                     FailReason.UNPAIRED,
-                    auth.auth.message.ifBlank { "${paired.name} no longer knows this phone. Pair again." },
+                    auth.auth.message.ifBlank { "${paired.displayName} no longer knows this phone. Scan its pairing code again." },
                 )
             }
             host = paired.copy(
@@ -254,6 +305,7 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
             channel.start()
             _apps.value = null
             _icons.value = emptyMap()
+            _displays.value = emptyList()
             _state.value = ConnState.Connected(host)
             if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
 
@@ -319,9 +371,11 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { a.id to it }
                     }
                 if (decoded.isNotEmpty()) _icons.value += decoded
-                _apps.value = m.apps.appsList.map { RemoteApp(it.id, it.name, it.title, it.active) }
+                _displays.value = m.apps.displaysList.map { RemoteDisplay(it.id, it.name, it.primary, it.width, it.height) }
+                _apps.value = m.apps.appsList.map { RemoteApp(it.id, it.name, it.title, it.active, it.displayId) }
             }
             m.hasError() -> _errors.tryEmit(m.error.message)
+            m.hasClipboard() -> _clipboard.tryEmit(m.clipboard.text)
         }
     }
 
@@ -368,6 +422,25 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
 
     fun appAction(id: String, kind: AppActionKind) =
         send { setAppAction(AppAction.newBuilder().setAppId(id).setKind(kind)) }
+
+    fun moveToDisplay(id: String, displayId: String) = send {
+        setAppAction(
+            AppAction.newBuilder().setAppId(id).setKind(AppActionKind.APP_ACTION_MOVE_TO_DISPLAY).setDisplayId(displayId),
+        )
+    }
+
+    fun media(action: MediaAction) = send { setMedia(MediaKey.newBuilder().setAction(action)) }
+
+    /** Asks for the computer's clipboard; the answer arrives on [clipboard]. */
+    fun requestClipboard(delayMs: Long = 0) {
+        scope.launch {
+            delay(delayMs)
+            send { setClipboardGet(ClipboardGet.getDefaultInstance()) }
+        }
+    }
+
+    /** Puts text on the computer's clipboard and pastes it (Cmd/Ctrl+V). */
+    fun pasteText(text: String) = send { setClipboardSet(ClipboardSet.newBuilder().setText(text).setPaste(true)) }
 
     private fun sendPointerOverTcp(p: PointerPacket) {
         when {

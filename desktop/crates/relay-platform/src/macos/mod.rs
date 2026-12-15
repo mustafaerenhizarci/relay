@@ -2,9 +2,13 @@ mod apps;
 mod audio;
 mod input;
 mod keys;
+mod media;
 mod permissions;
 
-use crate::{AppActionKind, AppInfo, Button, ButtonAction, KeyTarget, Modifiers, Platform};
+use crate::{
+    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, KeyTarget, MediaAction, Modifiers,
+    Platform,
+};
 
 pub struct MacPlatform {
     input: input::Input,
@@ -60,5 +64,11 @@ impl Platform for MacPlatform {
     }
     fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String> {
         apps::action(id, action)
+    }
+    fn displays(&self) -> Vec<DisplayInfo> {
+        apps::displays()
+    }
+    fn media(&self, action: MediaAction) {
+        media::press(action);
     }
 }

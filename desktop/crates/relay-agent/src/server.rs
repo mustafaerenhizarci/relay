@@ -6,12 +6,13 @@ use anyhow::{Context, Result, bail};
 use rand::RngExt;
 use relay_core::frame::{read_frame, write_frame};
 use relay_core::proto::v1::{
-    self as pb, AgentState, AppList, AuthResult, ClientMessage, HelloAck, PairResult, Pong,
-    ServerMessage, VolumeState, client_message::Payload as C, server_message::Payload as S,
+    self as pb, AgentState, AppList, AuthResult, ClientMessage, Clipboard, HelloAck, PairResult,
+    Pong, ServerMessage, VolumeState, client_message::Payload as C, server_message::Payload as S,
 };
 use relay_core::udp_crypto::Opener;
 use relay_platform::{
-    AppActionKind, AppInfo, Button, ButtonAction, Key, KeyTarget, Modifiers, Platform,
+    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, Key, KeyTarget, MediaAction,
+    Modifiers, Platform,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::collections::HashSet;
@@ -276,6 +277,7 @@ impl Server {
                         Some(C::WatchApps(w)) => {
                             apps.enabled = w.enabled;
                             apps.last.clear();
+                            apps.displays.clear();
                             if w.enabled {
                                 self.push_apps(tx, &mut apps).await;
                             }
@@ -283,7 +285,7 @@ impl Server {
                         }
                         Some(C::AppAction(a)) => {
                             let platform = self.platform.clone();
-                            let (id, kind) = (a.app_id.clone(), app_action(a.kind()));
+                            let (id, kind) = (a.app_id.clone(), app_action(a.kind(), &a.display_id));
                             let result = tokio::task::spawn_blocking(move || platform.app_action(&id, kind))
                                 .await
                                 .unwrap_or_else(|e| Err(e.to_string()));
@@ -367,6 +369,46 @@ impl Server {
                 return Some(self.push_volume(tx, msg.id).await);
             }
             C::Ping(_) => send(tx, msg.id, S::Pong(Pong {})).await,
+            C::Media(m) => p.media(match m.action() {
+                pb::MediaAction::MediaPlayPause => MediaAction::PlayPause,
+                pb::MediaAction::MediaNext => MediaAction::Next,
+                pb::MediaAction::MediaPrevious => MediaAction::Previous,
+            }),
+            C::ClipboardGet(_) => {
+                let text = tokio::task::spawn_blocking(|| {
+                    arboard::Clipboard::new()
+                        .and_then(|mut c| c.get_text())
+                        .unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                send(tx, msg.id, S::Clipboard(Clipboard { text })).await;
+            }
+            C::ClipboardSet(c) => {
+                let (text, paste) = (c.text, c.paste);
+                let ok = tokio::task::spawn_blocking(move || {
+                    arboard::Clipboard::new()
+                        .and_then(|mut cb| cb.set_text(text))
+                        .is_ok()
+                })
+                .await
+                .unwrap_or(false);
+                if !ok {
+                    send(
+                        tx,
+                        msg.id,
+                        S::Error(pb::Error {
+                            message: "Couldn't use the computer's clipboard.".into(),
+                        }),
+                    )
+                    .await;
+                } else if paste {
+                    // Let the pasteboard settle before the app reads it.
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    let cmd = if cfg!(target_os = "macos") { 8 } else { 2 }; // META : CTRL
+                    p.key(KeyTarget::Char('v'), Modifiers(cmd));
+                }
+            }
             C::Hello(_) | C::Pair(_) | C::Auth(_) | C::WatchApps(_) | C::AppAction(_) => {}
         }
         None
@@ -376,7 +418,8 @@ impl Server {
     async fn push_apps(&self, tx: &mpsc::Sender<ServerMessage>, watch: &mut AppWatch) {
         let platform = self.platform.clone();
         let sent = watch.icons_sent.clone();
-        let Ok((list, icons)) = tokio::task::spawn_blocking(move || {
+        let Ok((list, icons, displays)) = tokio::task::spawn_blocking(move || {
+            let displays = platform.displays();
             let list = platform.list_apps();
             let icons: Vec<Option<Vec<u8>>> = list
                 .iter()
@@ -386,13 +429,13 @@ impl Server {
                         .flatten()
                 })
                 .collect();
-            (list, icons)
+            (list, icons, displays)
         })
         .await
         else {
             return;
         };
-        if list == watch.last && icons.iter().all(Option::is_none) {
+        if list == watch.last && displays == watch.displays && icons.iter().all(Option::is_none) {
             return;
         }
         let apps = list
@@ -408,11 +451,33 @@ impl Server {
                     title: a.title.clone(),
                     active: a.active,
                     icon_png: icon.unwrap_or_default(),
+                    display_id: a.display_id.clone(),
                 }
             })
             .collect();
+        let display_msgs = displays
+            .iter()
+            .map(|d| pb::Display {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                primary: d.primary,
+                x: d.x,
+                y: d.y,
+                width: d.width,
+                height: d.height,
+            })
+            .collect();
         watch.last = list;
-        send(tx, 0, S::Apps(AppList { apps })).await;
+        watch.displays = displays;
+        send(
+            tx,
+            0,
+            S::Apps(AppList {
+                apps,
+                displays: display_msgs,
+            }),
+        )
+        .await;
     }
 
     async fn push_volume(&self, tx: &mpsc::Sender<ServerMessage>, reply_to: u32) -> (f32, bool) {
@@ -426,11 +491,15 @@ impl Server {
 struct AppWatch {
     enabled: bool,
     last: Vec<AppInfo>,
+    displays: Vec<DisplayInfo>,
     icons_sent: HashSet<String>,
 }
 
-fn app_action(kind: pb::AppActionKind) -> AppActionKind {
+fn app_action(kind: pb::AppActionKind, display_id: &str) -> AppActionKind {
     match kind {
+        pb::AppActionKind::AppActionMoveToDisplay => {
+            AppActionKind::MoveToDisplay(display_id.to_string())
+        }
         pb::AppActionKind::AppActionActivate => AppActionKind::Activate,
         pb::AppActionKind::AppActionFullscreen => AppActionKind::Fullscreen,
         pb::AppActionKind::AppActionClose => AppActionKind::Close,
