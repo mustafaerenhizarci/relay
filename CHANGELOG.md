@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/mustafaerenhizarci/relay/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* **android:** computer list, quick switching and custom names ([56025dd](https://github.com/mustafaerenhizarci/relay/commit/56025dd5e9fa21e9111d7241972779b323d72351))
+* media controls, clipboard, gestures and multi-screen apps ([c766383](https://github.com/mustafaerenhizarci/relay/commit/c766383fe2a06ac5d590a15eddc61afdbfe81426))
+* new Relay logo on every platform ([98abe8e](https://github.com/mustafaerenhizarci/relay/commit/98abe8ee486a1ec31c598159d6d610832c2ae0bd))
+
+
+### Bug Fixes
+
+* **desktop:** responsive settings window ([5498026](https://github.com/mustafaerenhizarci/relay/commit/5498026399ca4f37b059d3cbfcb0ac8bc74c27b0))
+* **macos:** clear an outdated Accessibility entry before asking ([e62ead5](https://github.com/mustafaerenhizarci/relay/commit/e62ead576eeeb2d864bc2c8b8dc9a79d8771562b))
+
 ## [0.2.0](https://github.com/mustafaerenhizarci/relay/compare/v0.1.2...v0.2.0) (2026-12-15)
 
 
