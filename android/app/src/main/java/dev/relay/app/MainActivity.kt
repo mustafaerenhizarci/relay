@@ -5,6 +5,10 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import dev.relay.app.net.ConnState
 import dev.relay.app.ui.RelayRoot
 import dev.relay.app.ui.theme.RelayTheme
@@ -16,7 +20,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            RelayTheme { RelayRoot(app) }
+            RelayTheme {
+                // Surface provides the content color; without it, text that
+                // doesn't set a color explicitly renders black on dark themes.
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    RelayRoot(app)
+                }
+            }
         }
     }
 
