@@ -65,6 +65,27 @@ pub enum KeyTarget {
     Char(char),
 }
 
+/// A running app (macOS) or top-level window (Windows).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppInfo {
+    /// Opaque id, stable while the app / window lives.
+    pub id: String,
+    pub name: String,
+    pub title: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppActionKind {
+    Activate,
+    Fullscreen,
+    Close,
+    ForceQuit,
+}
+
+/// Icon edge length in pixels for [`Platform::app_icon`].
+pub const ICON_SIZE: u32 = 96;
+
 pub trait Platform: Send + Sync {
     /// Relative pointer movement in pixels.
     fn move_pointer(&self, dx: f64, dy: f64);
@@ -83,6 +104,11 @@ pub trait Platform: Send + Sync {
     fn has_input_permission(&self) -> bool;
     /// Asks the OS for input permission / opens the right settings pane.
     fn request_input_permission(&self);
+    /// Apps the user can switch to, frontmost first.
+    fn list_apps(&self) -> Vec<AppInfo>;
+    /// The app's icon as a PNG of [`ICON_SIZE`]².
+    fn app_icon(&self, id: &str) -> Option<Vec<u8>>;
+    fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String>;
 }
 
 pub fn platform() -> Arc<dyn Platform> {

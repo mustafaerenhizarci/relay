@@ -1,7 +1,7 @@
 //! Developer probe: connects like the phone does (TLS with a pinned
 //! fingerprint), sends Hello, then either pairs (`--code`) or tries to auth
 //! with the given token. Usage:
-//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>]
+//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>] [--apps]
 
 use relay_core::frame::{read_frame, write_frame};
 use relay_core::proto::v1::{
@@ -124,8 +124,32 @@ async fn main() -> anyhow::Result<()> {
         (5, b"bogus".to_vec())
     };
     write_frame(&mut tls, &send(3, C::Auth(AuthRequest { token_id, token }))).await?;
-    for _ in 0..3 {
+    if args.iter().any(|a| a == "--apps") {
+        write_frame(
+            &mut tls,
+            &send(
+                4,
+                C::WatchApps(relay_core::proto::v1::WatchApps { enabled: true }),
+            ),
+        )
+        .await?;
+    }
+    for _ in 0..4 {
         match read_frame::<_, ServerMessage>(&mut tls).await {
+            Ok(ServerMessage {
+                payload: Some(relay_core::proto::v1::server_message::Payload::Apps(list)),
+                ..
+            }) => {
+                for a in list.apps {
+                    println!(
+                        "<- app {} {:?} active={} icon={}B",
+                        a.id,
+                        a.name,
+                        a.active,
+                        a.icon_png.len()
+                    );
+                }
+            }
             Ok(m) => println!("<- {m:?}"),
             Err(e) => {
                 println!("closed: {e}");

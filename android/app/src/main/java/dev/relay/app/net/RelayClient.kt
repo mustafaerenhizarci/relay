@@ -1,10 +1,14 @@
 package dev.relay.app.net
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import dev.relay.app.BuildConfig
 import dev.relay.app.data.Host
 import dev.relay.app.data.HostOs
 import dev.relay.app.data.HostStore
+import dev.relay.proto.AppAction
+import dev.relay.proto.AppActionKind
 import dev.relay.proto.AuthRequest
 import dev.relay.proto.Button
 import dev.relay.proto.ButtonAction
@@ -24,6 +28,7 @@ import dev.relay.proto.ServerMessage
 import dev.relay.proto.TextInput
 import dev.relay.proto.VolumeSet
 import dev.relay.proto.VolumeStep
+import dev.relay.proto.WatchApps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,7 +38,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -58,6 +65,9 @@ enum class FailReason { UNPAIRED, PAIRING_REJECTED, UPDATE_NEEDED, UNREACHABLE }
 
 data class Volume(val level: Float, val muted: Boolean)
 
+/** A running app (macOS) or window (Windows) on the computer. */
+data class RemoteApp(val id: String, val name: String, val title: String, val active: Boolean)
+
 private class FatalError(val reason: FailReason, message: String) : Exception(message)
 
 /** The single connection to a computer, with automatic reconnects. */
@@ -74,6 +84,20 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
     /** False when the computer cannot inject input (macOS Accessibility). */
     private val _inputPermission = MutableStateFlow(true)
     val inputPermission: StateFlow<Boolean> = _inputPermission.asStateFlow()
+
+    /** Open apps on the computer while the Apps screen watches; null until the first list. */
+    private val _apps = MutableStateFlow<List<RemoteApp>?>(null)
+    val apps: StateFlow<List<RemoteApp>?> = _apps.asStateFlow()
+
+    /** App icons by app id; the computer sends each icon once per connection. */
+    private val _icons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val icons: StateFlow<Map<String, Bitmap>> = _icons.asStateFlow()
+
+    /** Human-readable errors reported by the computer (e.g. an app refused to quit). */
+    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val errors: SharedFlow<String> = _errors
+
+    @Volatile private var watchingApps = false
 
     private var connectionJob: Job? = null
     private var outgoing = Channel<ClientMessage>(Channel.UNLIMITED)
@@ -228,7 +252,10 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
             )
             pointer = channel
             channel.start()
+            _apps.value = null
+            _icons.value = emptyMap()
             _state.value = ConnState.Connected(host)
+            if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
 
             val writer = launch(Dispatchers.IO) {
                 for (m in outgoing) output.writeClientMessage(m)
@@ -284,6 +311,17 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
         when {
             m.hasVolume() -> _volume.value = Volume(m.volume.level, m.volume.muted)
             m.hasAgent() -> _inputPermission.value = m.agent.inputPermission
+            m.hasApps() -> {
+                val decoded = m.apps.appsList
+                    .filter { !it.iconPng.isEmpty }
+                    .mapNotNull { a ->
+                        val bytes = a.iconPng.toByteArray()
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { a.id to it }
+                    }
+                if (decoded.isNotEmpty()) _icons.value += decoded
+                _apps.value = m.apps.appsList.map { RemoteApp(it.id, it.name, it.title, it.active) }
+            }
+            m.hasError() -> _errors.tryEmit(m.error.message)
         }
     }
 
@@ -321,6 +359,15 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
         _volume.value = _volume.value?.copy(muted = muted)
         send { setMute(MuteSet.newBuilder().setMuted(muted)) }
     }
+
+    /** Starts or stops app-list updates (the Apps screen is visible). */
+    fun watchApps(enabled: Boolean) {
+        watchingApps = enabled
+        send { setWatchApps(WatchApps.newBuilder().setEnabled(enabled)) }
+    }
+
+    fun appAction(id: String, kind: AppActionKind) =
+        send { setAppAction(AppAction.newBuilder().setAppId(id).setKind(kind)) }
 
     private fun sendPointerOverTcp(p: PointerPacket) {
         when {

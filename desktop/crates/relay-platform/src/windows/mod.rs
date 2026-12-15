@@ -1,8 +1,9 @@
+mod apps;
 mod audio;
 mod input;
 mod keys;
 
-use crate::{Button, ButtonAction, KeyTarget, Modifiers, Platform};
+use crate::{AppActionKind, AppInfo, Button, ButtonAction, KeyTarget, Modifiers, Platform};
 
 pub struct WinPlatform {
     input: input::Input,
@@ -45,4 +46,13 @@ impl Platform for WinPlatform {
         true
     }
     fn request_input_permission(&self) {}
+    fn list_apps(&self) -> Vec<AppInfo> {
+        apps::list()
+    }
+    fn app_icon(&self, id: &str) -> Option<Vec<u8>> {
+        apps::icon(id)
+    }
+    fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String> {
+        apps::action(id, action)
+    }
 }

@@ -1,9 +1,10 @@
+mod apps;
 mod audio;
 mod input;
 mod keys;
 mod permissions;
 
-use crate::{Button, ButtonAction, KeyTarget, Modifiers, Platform};
+use crate::{AppActionKind, AppInfo, Button, ButtonAction, KeyTarget, Modifiers, Platform};
 
 pub struct MacPlatform {
     input: input::Input,
@@ -50,5 +51,14 @@ impl Platform for MacPlatform {
     }
     fn request_input_permission(&self) {
         permissions::prompt();
+    }
+    fn list_apps(&self) -> Vec<AppInfo> {
+        apps::list()
+    }
+    fn app_icon(&self, id: &str) -> Option<Vec<u8>> {
+        apps::icon(id)
+    }
+    fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String> {
+        apps::action(id, action)
     }
 }
