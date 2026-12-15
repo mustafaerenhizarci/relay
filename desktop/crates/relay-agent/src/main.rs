@@ -223,7 +223,11 @@ fn show(window: &ui::MainWindow) {
 
 fn refresh(window: &ui::MainWindow, state: &Shared) {
     LAST_URI.with(|last| ui::refresh(window, state, &mut last.borrow_mut()));
-    let status = ui::status_text(&state.lock().connected);
+    // The tray menu has room for the phone's name; the window shows it in a card.
+    let status = match &state.lock().connected {
+        Some(name) => format!("Connected · {name}"),
+        None => ui::status_text(&None),
+    };
     TRAY.with(|cell| {
         if let Some(t) = cell.borrow().as_ref() {
             t.set_status(&status);

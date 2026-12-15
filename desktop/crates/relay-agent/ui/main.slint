@@ -13,6 +13,7 @@ component Card inherits Rectangle {
     border-color: #2a2f3a;
 }
 
+// Status chip; the label shortens with "…" instead of pushing the layout wider.
 component Pill inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -23,13 +24,15 @@ component Pill inherits Rectangle {
         padding-left: 10px;
         padding-right: 12px;
         spacing: 6px;
-        alignment: center;
-        Rectangle {
-            width: 8px;
-            height: 8px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 4px;
-            background: active ? #22c55e : #f59e0b;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: active ? #22c55e : #f59e0b;
+            }
         }
         Text {
             text: root.text;
@@ -37,54 +40,64 @@ component Pill inherits Rectangle {
             font-size: 12px;
             font-weight: 600;
             vertical-alignment: center;
+            overflow: elide;
+            min-width: 40px;
         }
     }
 }
 
 export component MainWindow inherits Window {
     title: "Relay";
-    width: 400px;
-    min-height: 600px;
-    preferred-height: 660px;
+    min-width: 340px;
+    preferred-width: 420px;
+    min-height: 480px;
+    preferred-height: 680px;
     background: #12141a;
     default-font-size: 13px;
 
     in property <string> status-text: "Waiting for your phone";
     in property <bool> connected: false;
+    in property <string> connected-name: "";
     in property <image> qr;
     in property <string> address: "";
     in property <bool> needs-permission: false;
     in property <string> version: "";
     in property <[Device]> devices: [];
 
+    // While a phone is connected the pairing code folds away.
+    property <bool> pair-open: false;
+    property <bool> show-pairing: !root.connected || root.pair-open;
+
     callback open-permission-settings();
     callback refresh-code();
     callback remove-device(int);
 
-    ScrollView {
-        VerticalLayout {
+    sv := ScrollView {
+        // Fit the content to the window width; only scroll vertically.
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
+
+        content := VerticalLayout {
+            width: sv.visible-width;
             padding: 20px;
             spacing: 16px;
 
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: space-between;
-                VerticalLayout {
-                    spacing: 2px;
-                    Text {
-                        text: "Relay";
-                        font-size: 22px;
-                        font-weight: 700;
-                        color: #f4f4f5;
-                    }
-                    Text {
-                        text: "Control this computer from your phone";
-                        color: #a1a1aa;
-                        font-size: 12px;
-                    }
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Relay";
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: #f4f4f5;
                 }
-                VerticalLayout {
-                    alignment: center;
+                Text {
+                    text: "Control this computer from your phone";
+                    color: #a1a1aa;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
                     Pill {
                         text: root.status-text;
                         active: root.connected;
@@ -102,9 +115,10 @@ export component MainWindow inherits Window {
                         text: "Accessibility permission needed";
                         font-weight: 700;
                         color: #fecaca;
+                        wrap: word-wrap;
                     }
                     Text {
-                        text: "macOS blocks Relay from moving the mouse and typing until you allow it in System Settings → Privacy & Security → Accessibility.";
+                        text: "macOS blocks Relay from moving the mouse and typing until you allow it in System Settings → Privacy & Security → Accessibility. Relay clears any outdated entry for you: just switch Relay on in the list.";
                         wrap: word-wrap;
                         color: #fca5a5;
                         font-size: 12px;
@@ -120,13 +134,54 @@ export component MainWindow inherits Window {
                 }
             }
 
-            Card {
+            if root.connected: Card {
+                background: #12261b;
+                border-color: #1f5132;
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: #16a34a33;
+                            Text {
+                                text: "✓";
+                                color: #86efac;
+                                font-size: 18px;
+                                font-weight: 700;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.connected-name;
+                            color: #f4f4f5;
+                            font-size: 15px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Connected — use your phone as touchpad, keyboard and remote.";
+                            color: #86efac;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            if root.show-pairing: Card {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 12px;
-                    alignment: center;
                     Text {
-                        text: "Pair a phone";
+                        text: root.connected ? "Pair another phone" : "Pair a phone";
                         font-size: 15px;
                         font-weight: 700;
                         color: #f4f4f5;
@@ -159,21 +214,35 @@ export component MainWindow inherits Window {
                         color: #71717a;
                         font-size: 11px;
                         horizontal-alignment: center;
+                        wrap: word-wrap;
                     }
                     HorizontalLayout {
                         alignment: center;
+                        spacing: 8px;
                         Button {
                             text: "New code";
                             clicked => { root.refresh-code(); }
                         }
+                        if root.connected: Button {
+                            text: "Hide";
+                            clicked => { root.pair-open = false; }
+                        }
                     }
+                }
+            }
+
+            if !root.show-pairing: HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "Pair another phone";
+                    clicked => { root.pair-open = true; }
                 }
             }
 
             Card {
                 VerticalLayout {
                     padding: 16px;
-                    spacing: 10px;
+                    spacing: 12px;
                     Text {
                         text: "Paired phones";
                         font-size: 15px;
@@ -187,23 +256,29 @@ export component MainWindow inherits Window {
                     }
                     for device in root.devices: HorizontalLayout {
                         spacing: 10px;
-                        alignment: space-between;
                         VerticalLayout {
                             alignment: center;
+                            horizontal-stretch: 1;
                             Text {
                                 text: device.name;
                                 color: #e4e4e7;
                                 font-weight: 600;
+                                overflow: elide;
                             }
                             Text {
                                 text: device.subtitle;
                                 color: #71717a;
                                 font-size: 11px;
+                                overflow: elide;
                             }
                         }
-                        Button {
-                            text: "Remove";
-                            clicked => { root.remove-device(device.id); }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            Button {
+                                text: "Remove";
+                                clicked => { root.remove-device(device.id); }
+                            }
                         }
                     }
                 }
@@ -214,6 +289,7 @@ export component MainWindow inherits Window {
                 color: #52525b;
                 font-size: 11px;
                 horizontal-alignment: center;
+                wrap: word-wrap;
             }
         }
     }

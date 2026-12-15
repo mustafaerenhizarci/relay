@@ -20,6 +20,7 @@ pub fn refresh(window: &MainWindow, state: &Shared, last_uri: &mut String) {
         st.host_name, st.host, st.port
     )));
     window.set_connected(st.connected.is_some());
+    window.set_connected_name(SharedString::from(st.connected.clone().unwrap_or_default()));
     window.set_status_text(SharedString::from(status_text(&st.connected)));
     window.set_needs_permission(!st.has_permission);
     let now = SystemTime::now()
@@ -45,7 +46,7 @@ pub fn refresh(window: &MainWindow, state: &Shared, last_uri: &mut String) {
 
 pub fn status_text(connected: &Option<String>) -> String {
     match connected {
-        Some(name) => format!("Connected · {name}"),
+        Some(_) => "Connected".to_string(),
         None => "Waiting for your phone".to_string(),
     }
 }
