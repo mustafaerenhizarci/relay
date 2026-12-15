@@ -1,0 +1,64 @@
+# Relay
+
+Control your Mac or Windows PC from your Android phone over your home network: touchpad, keyboard, volume, and (soon) your open apps.
+
+- **Fast:** pointer movement travels over an encrypted UDP channel, so the cursor doesn't stutter on busy Wi-Fi.
+- **Light:** the desktop agent is a small Rust program that lives in your tray / menu bar.
+- **Private:** LAN only, no cloud, no account. Pairing uses a QR code with certificate pinning, so nobody else on your Wi-Fi can take control.
+
+> Status: early development (`0.x`). See the [design](docs/design/2026-12-15-relay-design.md) and the [changelog](CHANGELOG.md).
+
+## Features
+
+| | Status |
+|---|---|
+| QR pairing, auto-discovery (mDNS) | 0.1 |
+| Touchpad: move, click, right click, scroll, drag | 0.1 |
+| Keyboard: any text (incl. non-Latin), special keys, shortcuts | 0.1 |
+| Volume, mute, phone volume keys control the PC | 0.1 |
+| Open apps: list, bring to front, fullscreen, close | 0.2 |
+| Media keys, sleep / lock / shutdown | 0.3 |
+| Shared clipboard, custom shortcut buttons, presentation mode | 0.4 |
+| Send files, Wake-on-LAN, multiple computers | 0.5 |
+
+## Install
+
+Download the latest assets from [Releases](../../releases):
+
+- **Android:** `Relay-x.y.z-android.apk`
+- **macOS:** `Relay-x.y.z-macos-arm64.dmg` (Apple Silicon) or `-macos-x64.dmg` (Intel)
+- **Windows:** `Relay-x.y.z-windows-x64.exe`
+
+The desktop builds are not code-signed yet:
+
+- **macOS:** right-click `Relay.app` → **Open** the first time. Then grant **System Settings → Privacy & Security → Accessibility** to Relay (the app shows a shortcut).
+- **Windows:** on the SmartScreen prompt choose **More info → Run anyway**, and allow Relay through the firewall on private networks.
+
+Then open Relay on the phone and scan the QR code shown by the desktop app.
+
+## Repository layout
+
+```
+proto/      wire protocol (single source of truth for both sides)
+desktop/    Rust workspace: relay-core, relay-platform, relay-agent
+android/    Kotlin + Jetpack Compose app
+docs/       design and plans
+```
+
+## Development
+
+Prerequisites: Rust (stable, via rustup), `protoc`, JDK 21+ and the Android SDK.
+
+```sh
+# desktop agent
+cd desktop && cargo run -p relay-agent
+
+# android app
+cd android && ./gradlew installDebug
+```
+
+## Contributing workflow
+
+- Branch from `main` (`feat/…`, `fix/…`, `chore/…`), use [Conventional Commits](https://www.conventionalcommits.org/), open a PR.
+- CI runs fmt, clippy and builds for macOS, Windows and Android.
+- Releases are cut by [release-please](https://github.com/googleapis/release-please): merging its release PR tags the version, publishes the GitHub Release and attaches installers for every platform.
