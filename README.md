@@ -60,5 +60,5 @@ cd android && ./gradlew installDebug
 ## Contributing workflow
 
 - Branch from `main` (`feat/…`, `fix/…`, `chore/…`), use [Conventional Commits](https://www.conventionalcommits.org/), open a PR.
-- CI runs fmt, clippy and builds for macOS, Windows and Android.
+- Before merging, run `scripts/check.sh` locally (fmt, clippy, builds, Windows cross-check, Android lint). CI repeats the checks on `main` after merge, including a real Windows build.
 - Releases are cut by [release-please](https://github.com/googleapis/release-please): merging its release PR tags the version, publishes the GitHub Release and attaches installers for every platform.

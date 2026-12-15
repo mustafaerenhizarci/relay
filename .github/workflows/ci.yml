@@ -1,9 +1,11 @@
 name: CI
 
+# PRs are checked locally with scripts/check.sh before merging; CI runs
+# after merge as a second opinion (notably the real Windows build).
 on:
-  pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
