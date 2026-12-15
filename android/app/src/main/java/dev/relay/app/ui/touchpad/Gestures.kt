@@ -1,0 +1,104 @@
+package dev.relay.app.ui.touchpad
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.dp
+import dev.relay.app.data.TouchSettings
+import dev.relay.proto.Button
+import kotlin.math.max
+import kotlin.math.min
+
+/** Pointer gain: computer points per dp of finger travel at slow speed. */
+private const val BASE_GAIN = 1.6f
+/** Extra gain per dp/frame of finger speed (pointer acceleration). */
+private const val ACCELERATION = 0.04f
+private const val MAX_ACCEL = 4f
+/** Scroll pixels per dp of two-finger travel. */
+private const val SCROLL_GAIN = 2.2f
+private const val TAP_MAX_MS = 200L
+private const val DOUBLE_TAP_MS = 300L
+
+interface TouchpadActions {
+    fun move(dx: Float, dy: Float)
+    fun scroll(dx: Float, dy: Float)
+    fun click(button: Button)
+    fun dragStart()
+    fun dragEnd()
+}
+
+/**
+ * Laptop-trackpad gestures:
+ * - one finger moves the pointer (with acceleration), a quick tap clicks
+ * - two fingers scroll, a two-finger tap right-clicks, three-finger tap middle-clicks
+ * - double-tap and hold, then move, drags; lifting the finger drops
+ */
+fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions): Modifier =
+    pointerInput(settings) {
+        val slop = viewConfiguration.touchSlop
+        var lastTapUp = 0L
+        var lastTapPos = Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val dragging = down.uptimeMillis - lastTapUp < DOUBLE_TAP_MS &&
+                (down.position - lastTapPos).getDistance() < 48.dp.toPx()
+            if (dragging) actions.dragStart()
+
+            var maxPointers = 1
+            var travel = 0f
+            var upTime = down.uptimeMillis
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                maxPointers = max(maxPointers, pressed.size)
+                event.changes.firstOrNull()?.let { upTime = it.uptimeMillis }
+                if (pressed.isEmpty()) {
+                    event.changes.forEach { it.consume() }
+                    break
+                }
+                if (pressed.size == 1 && (maxPointers == 1 || dragging)) {
+                    val d = pressed[0].positionChange()
+                    travel += d.getDistance()
+                    if (d != Offset.Zero) {
+                        val speed = d.getDistance() / density
+                        val gain = BASE_GAIN * settings.pointerSpeed * min(MAX_ACCEL, 1f + ACCELERATION * speed)
+                        actions.move(d.x / density * gain, d.y / density * gain)
+                    }
+                } else if (pressed.size >= 2) {
+                    var sx = 0f
+                    var sy = 0f
+                    pressed.forEach { val c = it.positionChange(); sx += c.x; sy += c.y }
+                    val d = Offset(sx / pressed.size, sy / pressed.size)
+                    travel += d.getDistance()
+                    if (d != Offset.Zero) {
+                        val sign = if (settings.naturalScroll) 1f else -1f
+                        actions.scroll(sign * d.x / density * SCROLL_GAIN, sign * d.y / density * SCROLL_GAIN)
+                    }
+                }
+                event.changes.forEach { it.consume() }
+            }
+
+            if (dragging) {
+                actions.dragEnd()
+                lastTapUp = 0L
+                return@awaitEachGesture
+            }
+            val isTap = travel < slop && upTime - down.uptimeMillis < TAP_MAX_MS
+            if (isTap) {
+                when (maxPointers) {
+                    1 -> {
+                        actions.click(Button.BUTTON_LEFT)
+                        lastTapUp = upTime
+                        lastTapPos = down.position
+                    }
+                    2 -> actions.click(Button.BUTTON_RIGHT)
+                    else -> actions.click(Button.BUTTON_MIDDLE)
+                }
+            } else {
+                lastTapUp = 0L
+            }
+        }
+    }

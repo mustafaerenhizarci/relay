@@ -1,0 +1,359 @@
+package dev.relay.app.net
+
+import android.os.Build
+import dev.relay.app.BuildConfig
+import dev.relay.app.data.Host
+import dev.relay.app.data.HostOs
+import dev.relay.app.data.HostStore
+import dev.relay.proto.AuthRequest
+import dev.relay.proto.Button
+import dev.relay.proto.ButtonAction
+import dev.relay.proto.ClientMessage
+import dev.relay.proto.Hello
+import dev.relay.proto.Key
+import dev.relay.proto.KeyPress
+import dev.relay.proto.MuteSet
+import dev.relay.proto.Os
+import dev.relay.proto.PairRequest
+import dev.relay.proto.Ping
+import dev.relay.proto.PointerButton
+import dev.relay.proto.PointerMove
+import dev.relay.proto.PointerPacket
+import dev.relay.proto.Scroll
+import dev.relay.proto.ServerMessage
+import dev.relay.proto.TextInput
+import dev.relay.proto.VolumeSet
+import dev.relay.proto.VolumeStep
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLSocket
+
+sealed interface ConnState {
+    data object Idle : ConnState
+    data class Connecting(val hostName: String, val retrying: Boolean) : ConnState
+    data class Connected(val host: Host) : ConnState
+    data class Failed(val reason: FailReason, val message: String) : ConnState
+}
+
+enum class FailReason { UNPAIRED, PAIRING_REJECTED, UPDATE_NEEDED, UNREACHABLE }
+
+data class Volume(val level: Float, val muted: Boolean)
+
+private class FatalError(val reason: FailReason, message: String) : Exception(message)
+
+/** The single connection to a computer, with automatic reconnects. */
+class RelayClient(private val store: HostStore, private val discovery: Discovery) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ids = AtomicInteger(1)
+
+    private val _state = MutableStateFlow<ConnState>(ConnState.Idle)
+    val state: StateFlow<ConnState> = _state.asStateFlow()
+
+    private val _volume = MutableStateFlow<Volume?>(null)
+    val volume: StateFlow<Volume?> = _volume.asStateFlow()
+
+    /** False when the computer cannot inject input (macOS Accessibility). */
+    private val _inputPermission = MutableStateFlow(true)
+    val inputPermission: StateFlow<Boolean> = _inputPermission.asStateFlow()
+
+    private var connectionJob: Job? = null
+    private var outgoing = Channel<ClientMessage>(Channel.UNLIMITED)
+    @Volatile private var pointer: PointerChannel? = null
+
+    /** Connects to a paired computer (no-op if already connected to it). */
+    fun connect(host: Host) {
+        val current = _state.value
+        if (current is ConnState.Connected && current.host.fingerprint == host.fingerprint) return
+        if (current is ConnState.Connecting && connectionJob?.isActive == true &&
+            current.hostName == host.name
+        ) return
+        start(host.fingerprint, host.name, pairing = null)
+    }
+
+    /** Pairs with the computer from a scanned QR code, then stays connected. */
+    fun pair(info: PairingInfo) = start(info.fingerprint, info.name, pairing = info)
+
+    fun disconnect() {
+        val job = connectionJob
+        connectionJob = null
+        scope.launch { job?.cancelAndJoin() }
+        _state.value = ConnState.Idle
+    }
+
+    /** Forgets a paired computer, disconnecting if it is the current one. */
+    fun forget(fingerprint: String) {
+        val s = _state.value
+        if (s is ConnState.Connected && s.host.fingerprint == fingerprint) disconnect()
+        store.remove(fingerprint)
+    }
+
+    private fun start(fingerprint: String, name: String, pairing: PairingInfo?) {
+        val previous = connectionJob
+        connectionJob = scope.launch {
+            previous?.cancelAndJoin()
+            connectionLoop(fingerprint, name, pairing)
+        }
+    }
+
+    private suspend fun connectionLoop(fingerprint: String, name: String, pairing: PairingInfo?) {
+        var pending = pairing
+        var attempt = 0
+        while (scope.isActive) {
+            _state.value = ConnState.Connecting(name, retrying = attempt > 0)
+            try {
+                runSession(fingerprint, pending)
+                attempt = 0
+            } catch (e: FatalError) {
+                if (e.reason == FailReason.UNPAIRED) store.remove(fingerprint)
+                _state.value = ConnState.Failed(e.reason, e.message.orEmpty())
+                return
+            } catch (e: IOException) {
+                // network trouble: retry below
+            } catch (e: SecurityException) {
+                _state.value = ConnState.Failed(FailReason.UNREACHABLE, e.message.orEmpty())
+                return
+            }
+            // A pairing code is single-use; later attempts use the saved token.
+            if (pending != null && store.find(fingerprint) != null) pending = null
+            if (pending != null) {
+                _state.value = ConnState.Failed(
+                    FailReason.UNREACHABLE,
+                    "Couldn't reach ${pending.name}. Make sure your phone is on the same Wi-Fi.",
+                )
+                return
+            }
+            attempt++
+            delay(minOf(5000L, 400L shl minOf(attempt, 4)))
+        }
+    }
+
+    /** One connection: handshake, (pair), auth, then pump messages until it drops. */
+    private suspend fun runSession(fingerprint: String, pairing: PairingInfo?) = coroutineScope {
+        val saved = store.find(fingerprint)
+        val fresh = discovery.hosts.value.firstOrNull { it.fingerprint == fingerprint }
+        val address = fresh?.address ?: pairing?.host ?: saved?.address
+            ?: throw FatalError(FailReason.UNPAIRED, "This computer is not paired.")
+        val port = fresh?.port ?: pairing?.port ?: saved?.port ?: 0
+
+        val socket = withContext(Dispatchers.IO) { openSocket(address, port, fingerprint) }
+        // Closing the socket is the only way to unblock a pending read.
+        launch { try { awaitCancellation() } finally { quietly { socket.close() } } }
+        val input = DataInputStream(socket.inputStream.buffered())
+        val output = DataOutputStream(socket.outputStream.buffered())
+        outgoing = Channel(Channel.UNLIMITED)
+        try {
+            // Hello
+            output.writeClientMessage(msg { setHello(hello()) })
+            val ack = input.readServerMessage()
+            if (!ack.hasHello()) throw IOException("expected hello")
+            if (ack.hello.protocolVersion != PROTOCOL_VERSION) {
+                throw FatalError(
+                    FailReason.UPDATE_NEEDED,
+                    if (ack.hello.protocolVersion > PROTOCOL_VERSION) "Update Relay on this phone to connect to ${ack.hello.hostName}."
+                    else "Update Relay on ${ack.hello.hostName} to connect.",
+                )
+            }
+            val os = when (ack.hello.os) {
+                Os.OS_MACOS -> HostOs.MACOS
+                Os.OS_WINDOWS -> HostOs.WINDOWS
+                else -> HostOs.UNKNOWN
+            }
+
+            // Pair (first time only)
+            var host = saved
+            if (pairing != null && host == null) {
+                output.writeClientMessage(msg {
+                    setPair(PairRequest.newBuilder().setCode(pairing.code).setDeviceName(deviceName()))
+                })
+                val r = input.readServerMessage()
+                if (!r.hasPair() || !r.pair.ok) {
+                    throw FatalError(
+                        FailReason.PAIRING_REJECTED,
+                        r.pair.message.ifBlank { "Pairing was rejected. Show a new code on the computer and try again." },
+                    )
+                }
+                host = Host(
+                    fingerprint = fingerprint,
+                    name = ack.hello.hostName,
+                    address = address,
+                    port = port,
+                    tokenId = r.pair.tokenId,
+                    token = r.pair.token.toByteArray(),
+                    os = os,
+                )
+                store.upsert(host)
+            }
+            val paired = host ?: throw FatalError(FailReason.UNPAIRED, "This computer is not paired.")
+
+            // Auth
+            output.writeClientMessage(msg {
+                setAuth(AuthRequest.newBuilder().setTokenId(paired.tokenId)
+                    .setToken(com.google.protobuf.ByteString.copyFrom(paired.token)))
+            })
+            val auth = input.readServerMessage()
+            if (!auth.hasAuth() || !auth.auth.ok) {
+                throw FatalError(
+                    FailReason.UNPAIRED,
+                    auth.auth.message.ifBlank { "${paired.name} no longer knows this phone. Pair again." },
+                )
+            }
+            host = paired.copy(
+                name = ack.hello.hostName, address = address, port = port, os = os,
+                lastUsed = System.currentTimeMillis(),
+            )
+            store.upsert(host)
+
+            val channel = PointerChannel(
+                this, address, auth.auth.udpPort, host.tokenId, auth.auth.sessionKey.toByteArray(),
+                fallback = ::sendPointerOverTcp,
+            )
+            pointer = channel
+            channel.start()
+            _state.value = ConnState.Connected(host)
+
+            val writer = launch(Dispatchers.IO) {
+                for (m in outgoing) output.writeClientMessage(m)
+            }
+            val pinger = launch {
+                while (isActive) {
+                    delay(PING_EVERY_MS)
+                    send { setPing(Ping.getDefaultInstance()) }
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    socket.soTimeout = READ_TIMEOUT_MS
+                    while (isActive) handle(input.readServerMessage())
+                }
+            } finally {
+                pointer = null
+                channel.stop()
+                writer.cancel()
+                pinger.cancel()
+            }
+        } finally {
+            outgoing.close()
+            quietly { socket.close() }
+        }
+    }
+
+    private fun openSocket(address: String, port: Int, fingerprint: String): SSLSocket {
+        val raw = Socket()
+        try {
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
+            raw.soTimeout = HANDSHAKE_TIMEOUT_MS
+            val ssl = PinnedTls.socketFactory(fingerprint)
+                .createSocket(raw, address, port, true) as SSLSocket
+            ssl.startHandshake()
+            return ssl
+        } catch (e: javax.net.ssl.SSLHandshakeException) {
+            raw.close()
+            if (e.cause is java.security.cert.CertificateException ||
+                e.message.orEmpty().contains("certificate", ignoreCase = true)
+            ) {
+                throw SecurityException("This computer's identity changed. Pair it again to be safe.")
+            }
+            throw e
+        } catch (e: IOException) {
+            raw.close()
+            throw e
+        }
+    }
+
+    private fun handle(m: ServerMessage) {
+        when {
+            m.hasVolume() -> _volume.value = Volume(m.volume.level, m.volume.muted)
+            m.hasAgent() -> _inputPermission.value = m.agent.inputPermission
+        }
+    }
+
+    // ---- Commands (safe to call from the UI thread) ----
+
+    fun move(dx: Float, dy: Float) {
+        pointer?.move(dx, dy) ?: send { setMove(PointerMove.newBuilder().setDx(dx).setDy(dy)) }
+    }
+
+    fun scroll(dx: Float, dy: Float) {
+        pointer?.scroll(dx, dy) ?: send { setScroll(Scroll.newBuilder().setDx(dx).setDy(dy)) }
+    }
+
+    fun button(button: Button, action: ButtonAction) =
+        send { setButton(PointerButton.newBuilder().setButton(button).setAction(action)) }
+
+    fun text(text: String) {
+        if (text.isNotEmpty()) send { setText(TextInput.newBuilder().setText(text)) }
+    }
+
+    fun key(key: Key, modifiers: Int = 0) =
+        send { setKey(KeyPress.newBuilder().setKey(key).setModifiers(modifiers)) }
+
+    fun shortcut(character: Char, modifiers: Int) =
+        send { setKey(KeyPress.newBuilder().setCharacter(character.toString()).setModifiers(modifiers)) }
+
+    fun setVolume(level: Float) {
+        _volume.value = _volume.value?.copy(level = level, muted = false)
+        send { setVolumeSet(VolumeSet.newBuilder().setLevel(level)) }
+    }
+
+    fun stepVolume(delta: Float) = send { setVolumeStep(VolumeStep.newBuilder().setDelta(delta)) }
+
+    fun setMuted(muted: Boolean) {
+        _volume.value = _volume.value?.copy(muted = muted)
+        send { setMute(MuteSet.newBuilder().setMuted(muted)) }
+    }
+
+    private fun sendPointerOverTcp(p: PointerPacket) {
+        when {
+            p.hasMove() -> send { setMove(p.move) }
+            p.hasScroll() -> send { setScroll(p.scroll) }
+        }
+    }
+
+    private fun send(build: ClientMessage.Builder.() -> Unit) {
+        if (_state.value !is ConnState.Connected) return
+        outgoing.trySend(msg(build))
+    }
+
+    private fun msg(build: ClientMessage.Builder.() -> Unit): ClientMessage =
+        ClientMessage.newBuilder().setId(ids.getAndIncrement()).apply(build).build()
+
+    private fun hello() = Hello.newBuilder()
+        .setProtocolVersion(PROTOCOL_VERSION)
+        .setAppVersion(BuildConfig.VERSION_NAME)
+        .setDeviceName(deviceName())
+        .build()
+
+    private fun deviceName(): String {
+        val model = Build.MODEL.orEmpty()
+        val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model".trim()
+    }
+
+    companion object {
+        const val PROTOCOL_VERSION = 1
+        private const val CONNECT_TIMEOUT_MS = 4000
+        private const val HANDSHAKE_TIMEOUT_MS = 8000
+        private const val READ_TIMEOUT_MS = 15000
+        private const val PING_EVERY_MS = 5000L
+    }
+}
