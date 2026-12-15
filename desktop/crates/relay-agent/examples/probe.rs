@@ -140,13 +140,20 @@ async fn main() -> anyhow::Result<()> {
                 payload: Some(relay_core::proto::v1::server_message::Payload::Apps(list)),
                 ..
             }) => {
+                for d in &list.displays {
+                    println!(
+                        "<- display {} {:?} primary={} {}x{}",
+                        d.id, d.name, d.primary, d.width, d.height
+                    );
+                }
                 for a in list.apps {
                     println!(
-                        "<- app {} {:?} active={} icon={}B",
+                        "<- app {} {:?} active={} icon={}B display={}",
                         a.id,
                         a.name,
                         a.active,
-                        a.icon_png.len()
+                        a.icon_png.len(),
+                        a.display_id
                     );
                 }
             }

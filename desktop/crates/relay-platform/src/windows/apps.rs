@@ -1,14 +1,15 @@
 //! Top-level windows (what the taskbar shows): list, icons, activate,
 //! maximize, close and kill.
 
-use crate::{AppActionKind, AppInfo, ICON_SIZE};
+use crate::{AppActionKind, AppInfo, DisplayInfo, ICON_SIZE, MediaAction, place_on};
 use std::ffi::c_void;
 use std::mem::size_of;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HGDIOBJ,
-    ReleaseDC,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, EnumDisplayMonitors, GetDC,
+    GetDIBits, GetMonitorInfoW, HDC, HGDIOBJ, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MONITORINFOEXW, MonitorFromWindow, ReleaseDC,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -18,14 +19,16 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, TerminateProcess,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VK_MENU,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+    VK_MEDIA_PREV_TRACK, VK_MENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetIconInfo, GetWindow,
-    GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HICON,
-    ICONINFO, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, PrivateExtractIconsW, SW_MAXIMIZE,
-    SW_RESTORE, SetForegroundWindow, ShowWindow, WM_CLOSE, WS_EX_TOOLWINDOW,
+    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    HICON, ICONINFO, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, PostMessageW,
+    PrivateExtractIconsW, SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindow, WM_CLOSE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -158,6 +161,174 @@ fn friendly_name(path: &[u16]) -> String {
     }
 }
 
+struct Monitor {
+    info: DisplayInfo,
+    /// Work area (screen minus taskbar), where windows are placed.
+    work: DisplayInfo,
+}
+
+unsafe extern "system" fn collect_monitor(
+    m: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<HMONITOR>) };
+    out.push(m);
+    BOOL(1)
+}
+
+fn rect_display(id: &str, name: &str, primary: bool, r: RECT) -> DisplayInfo {
+    DisplayInfo {
+        id: id.to_string(),
+        name: name.to_string(),
+        primary,
+        x: r.left,
+        y: r.top,
+        width: r.right - r.left,
+        height: r.bottom - r.top,
+    }
+}
+
+fn monitor(m: HMONITOR) -> Option<Monitor> {
+    let mut info = MONITORINFOEXW {
+        monitorInfo: MONITORINFO {
+            cbSize: size_of::<MONITORINFOEXW>() as u32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        GetMonitorInfoW(m, &mut info.monitorInfo as *mut MONITORINFO)
+            .ok()
+            .ok()?
+    };
+    let end = info
+        .szDevice
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(info.szDevice.len());
+    let id = String::from_utf16_lossy(&info.szDevice[..end]);
+    let primary = info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0;
+    Some(Monitor {
+        info: rect_display(&id, "", primary, info.monitorInfo.rcMonitor),
+        work: rect_display(&id, "", primary, info.monitorInfo.rcWork),
+    })
+}
+
+fn monitors() -> Vec<Monitor> {
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect_monitor),
+            LPARAM(&mut handles as *mut _ as isize),
+        );
+    }
+    let mut list: Vec<Monitor> = handles.into_iter().filter_map(monitor).collect();
+    // Primary first, then left to right.
+    list.sort_by_key(|m| (!m.info.primary, m.info.x, m.info.y));
+    let many = list.len() > 1;
+    for (i, m) in list.iter_mut().enumerate() {
+        m.info.name = match (i, many) {
+            (0, false) => "Display".to_string(),
+            (0, true) => "Display 1 (main)".to_string(),
+            _ => format!("Display {}", i + 1),
+        };
+    }
+    list
+}
+
+pub fn displays() -> Vec<DisplayInfo> {
+    monitors().into_iter().map(|m| m.info).collect()
+}
+
+fn window_monitor_id(hwnd: HWND) -> String {
+    let m = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    monitor(m).map(|m| m.info.id).unwrap_or_default()
+}
+
+fn move_to(hwnd: HWND, target: &str) -> Result<(), String> {
+    let all = monitors();
+    let to = all
+        .iter()
+        .find(|m| m.info.id == target)
+        .ok_or("That display is no longer connected.")?;
+    let from_id = window_monitor_id(hwnd);
+    let from = all
+        .iter()
+        .find(|m| m.info.id == from_id)
+        .ok_or("Couldn't find the window's display.")?;
+    unsafe {
+        let maximized = IsZoomed(hwnd).as_bool();
+        if maximized || IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let mut r = RECT::default();
+        GetWindowRect(hwnd, &mut r).map_err(|e| e.to_string())?;
+        let (x, y, w, h) = place_on(
+            &from.work,
+            &to.work,
+            f64::from(r.left),
+            f64::from(r.top),
+            f64::from(r.right - r.left),
+            f64::from(r.bottom - r.top),
+        );
+        SetWindowPos(
+            hwnd,
+            None,
+            x as i32,
+            y as i32,
+            w as i32,
+            h as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .map_err(|e| format!("Couldn't move the window: {e}"))?;
+        if maximized {
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+    }
+    activate(hwnd);
+    Ok(())
+}
+
+pub fn media(action: MediaAction) {
+    let vk = match action {
+        MediaAction::PlayPause => VK_MEDIA_PLAY_PAUSE,
+        MediaAction::Next => VK_MEDIA_NEXT_TRACK,
+        MediaAction::Previous => VK_MEDIA_PREV_TRACK,
+    };
+    send_keys(
+        vk,
+        &[
+            KEYEVENTF_EXTENDEDKEY,
+            KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+        ],
+    );
+}
+
+fn send_keys(vk: VIRTUAL_KEY, flags: &[KEYBD_EVENT_FLAGS]) {
+    let inputs: Vec<INPUT> = flags
+        .iter()
+        .map(|&f| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: f,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        })
+        .collect();
+    unsafe {
+        SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
 pub fn list() -> Vec<AppInfo> {
     let mut windows: Vec<HWND> = Vec::new();
     unsafe {
@@ -178,6 +349,7 @@ pub fn list() -> Vec<AppInfo> {
                 name: if name.is_empty() { t.clone() } else { name },
                 title: t,
                 active: h == fg,
+                display_id: window_monitor_id(h),
             }
         })
         .collect()
@@ -266,24 +438,7 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
 fn alt_tap() {
     // Windows only lets the foreground process change the foreground window;
     // a synthetic Alt press lifts that restriction for us.
-    let key = |flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VK_MENU,
-                wScan: 0,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    unsafe {
-        SendInput(
-            &[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)],
-            size_of::<INPUT>() as i32,
-        );
-    }
+    send_keys(VK_MENU, &[KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP]);
 }
 
 fn activate(hwnd: HWND) {
@@ -316,6 +471,7 @@ pub fn action(id: &str, kind: AppActionKind) -> Result<(), String> {
             PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
                 .map_err(|e| format!("Couldn't close the window: {e}"))?;
         },
+        AppActionKind::MoveToDisplay(target) => move_to(hwnd, &target)?,
         AppActionKind::ForceQuit => unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, false, pid(hwnd)).map_err(|_| {
                 "Windows didn't allow ending this app (it may run as administrator).".to_string()

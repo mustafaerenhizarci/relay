@@ -27,6 +27,7 @@ rand = "0.10"
 parking_lot = "0.12"
 tray-icon = "0.28"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+arboard = { version = "3.7.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

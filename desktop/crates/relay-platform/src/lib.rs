@@ -73,14 +73,93 @@ pub struct AppInfo {
     pub name: String,
     pub title: String,
     pub active: bool,
+    /// Display showing the app's main window; empty if unknown.
+    pub display_id: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A connected screen in global desktop coordinates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayInfo {
+    pub id: String,
+    pub name: String,
+    pub primary: bool,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl DisplayInfo {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= f64::from(self.x)
+            && y >= f64::from(self.y)
+            && x < f64::from(self.x + self.width)
+            && y < f64::from(self.y + self.height)
+    }
+}
+
+/// The display containing the centre of a rect, else the nearest one.
+pub fn display_for_rect(
+    displays: &[DisplayInfo],
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> Option<&DisplayInfo> {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    displays.iter().find(|d| d.contains(cx, cy)).or_else(|| {
+        displays.iter().min_by(|a, b| {
+            let dist = |d: &DisplayInfo| {
+                let dx = (f64::from(d.x) + f64::from(d.width) / 2.0) - cx;
+                let dy = (f64::from(d.y) + f64::from(d.height) / 2.0) - cy;
+                dx * dx + dy * dy
+            };
+            dist(a).total_cmp(&dist(b))
+        })
+    })
+}
+
+/// Where a window of size `w`×`h` at `x`,`y` on `from` lands on `to`: same
+/// relative position, shrunk to fit.
+pub fn place_on(
+    from: &DisplayInfo,
+    to: &DisplayInfo,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> (f64, f64, f64, f64) {
+    let w2 = w.min(f64::from(to.width));
+    let h2 = h.min(f64::from(to.height));
+    let rel = |pos: f64, origin: i32, span: i32, size: f64| {
+        let room = f64::from(span) - size;
+        if room <= 0.0 {
+            0.0
+        } else {
+            ((pos - f64::from(origin)) / room).clamp(0.0, 1.0)
+        }
+    };
+    let rx = rel(x, from.x, from.width, w);
+    let ry = rel(y, from.y, from.height, h);
+    let x2 = f64::from(to.x) + rx * (f64::from(to.width) - w2);
+    let y2 = f64::from(to.y) + ry * (f64::from(to.height) - h2);
+    (x2, y2, w2, h2)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppActionKind {
     Activate,
     Fullscreen,
     Close,
     ForceQuit,
+    MoveToDisplay(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaAction {
+    PlayPause,
+    Next,
+    Previous,
 }
 
 /// Icon edge length in pixels for [`Platform::app_icon`].
@@ -109,6 +188,9 @@ pub trait Platform: Send + Sync {
     /// The app's icon as a PNG of [`ICON_SIZE`]².
     fn app_icon(&self, id: &str) -> Option<Vec<u8>>;
     fn app_action(&self, id: &str, action: AppActionKind) -> Result<(), String>;
+    /// Connected displays, primary first.
+    fn displays(&self) -> Vec<DisplayInfo>;
+    fn media(&self, action: MediaAction);
 }
 
 pub fn platform() -> Arc<dyn Platform> {
