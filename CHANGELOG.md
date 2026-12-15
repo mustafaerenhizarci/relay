@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/mustafaerenhizarci/relay/compare/v0.1.0...v0.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **android:** QR scanner crash in release builds and unreadable text ([#9](https://github.com/mustafaerenhizarci/relay/issues/9)) ([df0d040](https://github.com/mustafaerenhizarci/relay/commit/df0d04034b4e1d3f04dbe2f9404855bc51b27e09))
+
 ## 0.1.0 (2026-12-15)
 
 
