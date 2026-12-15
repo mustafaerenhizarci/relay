@@ -87,9 +87,9 @@ impl PairingStore {
 
     pub fn verify(&self, token_id: u32, token: &[u8]) -> Option<&PairedDevice> {
         let h = hash(token);
-        self.devices
-            .iter()
-            .find(|d| d.token_id == token_id && bool::from(d.token_hash.as_bytes().ct_eq(h.as_bytes())))
+        self.devices.iter().find(|d| {
+            d.token_id == token_id && bool::from(d.token_hash.as_bytes().ct_eq(h.as_bytes()))
+        })
     }
 
     pub fn devices(&self) -> &[PairedDevice] {

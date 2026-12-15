@@ -1,0 +1,220 @@
+import { Button, ScrollView } from "std-widgets.slint";
+
+export struct Device {
+    id: int,
+    name: string,
+    subtitle: string,
+}
+
+component Card inherits Rectangle {
+    background: #1c1f26;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: #2a2f3a;
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    height: 26px;
+    border-radius: 13px;
+    background: active ? #16a34a33 : #f59e0b26;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: active ? #22c55e : #f59e0b;
+        }
+        Text {
+            text: root.text;
+            color: active ? #86efac : #fcd34d;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Relay";
+    width: 400px;
+    min-height: 600px;
+    preferred-height: 660px;
+    background: #12141a;
+    default-font-size: 13px;
+
+    in property <string> status-text: "Waiting for your phone";
+    in property <bool> connected: false;
+    in property <image> qr;
+    in property <string> address: "";
+    in property <bool> needs-permission: false;
+    in property <string> version: "";
+    in property <[Device]> devices: [];
+
+    callback open-permission-settings();
+    callback refresh-code();
+    callback remove-device(int);
+
+    ScrollView {
+        VerticalLayout {
+            padding: 20px;
+            spacing: 16px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: space-between;
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "Relay";
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: #f4f4f5;
+                    }
+                    Text {
+                        text: "Control this computer from your phone";
+                        color: #a1a1aa;
+                        font-size: 12px;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        text: root.status-text;
+                        active: root.connected;
+                    }
+                }
+            }
+
+            if root.needs-permission: Card {
+                background: #3b1d1d;
+                border-color: #7f1d1d;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "Accessibility permission needed";
+                        font-weight: 700;
+                        color: #fecaca;
+                    }
+                    Text {
+                        text: "macOS blocks Relay from moving the mouse and typing until you allow it in System Settings → Privacy & Security → Accessibility.";
+                        wrap: word-wrap;
+                        color: #fca5a5;
+                        font-size: 12px;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Open System Settings";
+                            primary: true;
+                            clicked => { root.open-permission-settings(); }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: center;
+                    Text {
+                        text: "Pair a phone";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: #f4f4f5;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Open Relay on your Android phone and scan this code.";
+                        color: #a1a1aa;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 220px;
+                            height: 220px;
+                            background: white;
+                            border-radius: 12px;
+                            Image {
+                                source: root.qr;
+                                width: 204px;
+                                height: 204px;
+                                image-rendering: pixelated;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.address;
+                        color: #71717a;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        Button {
+                            text: "New code";
+                            clicked => { root.refresh-code(); }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: "Paired phones";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: #f4f4f5;
+                    }
+                    if root.devices.length == 0: Text {
+                        text: "No phones paired yet.";
+                        color: #71717a;
+                        font-size: 12px;
+                    }
+                    for device in root.devices: HorizontalLayout {
+                        spacing: 10px;
+                        alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: device.name;
+                                color: #e4e4e7;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: device.subtitle;
+                                color: #71717a;
+                                font-size: 11px;
+                            }
+                        }
+                        Button {
+                            text: "Remove";
+                            clicked => { root.remove-device(device.id); }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "Relay " + root.version + " · runs in the menu bar / tray";
+                color: #52525b;
+                font-size: 11px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

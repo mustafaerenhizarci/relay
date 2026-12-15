@@ -34,7 +34,10 @@ impl Platform for MacPlatform {
         self.input.key(key, mods);
     }
     fn volume(&self) -> (f32, bool) {
-        (audio::volume().unwrap_or(0.0), audio::muted().unwrap_or(false))
+        (
+            audio::volume().unwrap_or(0.0),
+            audio::muted().unwrap_or(false),
+        )
     }
     fn set_volume(&self, level: f32) {
         audio::set_volume(level.clamp(0.0, 1.0));

@@ -8,7 +8,8 @@ use core_foundation::string::{CFString, CFStringRef};
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef) -> bool;
+    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef)
+    -> bool;
     static kAXTrustedCheckOptionPrompt: CFStringRef;
 }
 

@@ -1,0 +1,137 @@
+//! Developer probe: connects like the phone does (TLS with a pinned
+//! fingerprint), sends Hello, then either pairs (`--code`) or tries to auth
+//! with the given token. Usage:
+//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>]
+
+use relay_core::frame::{read_frame, write_frame};
+use relay_core::proto::v1::{
+    AuthRequest, ClientMessage, Hello, PairRequest, ServerMessage, client_message::Payload as C,
+};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+
+#[derive(Debug)]
+struct Pinned(String, Arc<rustls::crypto::CryptoProvider>);
+
+impl ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if hex::encode(Sha256::digest(end_entity.as_ref())) == self.0 {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General("fingerprint mismatch".into()))
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("TLS 1.2 not supported".into()))
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.1.signature_verification_algorithms,
+        )
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.1.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let (addr, fp) = (&args[1], args[2].clone());
+    let code = args
+        .iter()
+        .position(|a| a == "--code")
+        .map(|i| args[i + 1].clone());
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Pinned(fp, provider)))
+        .with_no_client_auth();
+    let tcp = TcpStream::connect(addr).await?;
+    let mut tls = TlsConnector::from(Arc::new(config))
+        .connect(ServerName::try_from("relay.local")?, tcp)
+        .await?;
+    println!("TLS ok (pinned)");
+
+    let send = |id, p| ClientMessage {
+        id,
+        payload: Some(p),
+    };
+    write_frame(
+        &mut tls,
+        &send(
+            1,
+            C::Hello(Hello {
+                protocol_version: 1,
+                app_version: "probe".into(),
+                device_name: "probe".into(),
+            }),
+        ),
+    )
+    .await?;
+    let ack: ServerMessage = read_frame(&mut tls).await?;
+    println!("<- {ack:?}");
+
+    let (token_id, token) = if let Some(code) = code {
+        write_frame(
+            &mut tls,
+            &send(
+                2,
+                C::Pair(PairRequest {
+                    code,
+                    device_name: "probe".into(),
+                }),
+            ),
+        )
+        .await?;
+        let r: ServerMessage = read_frame(&mut tls).await?;
+        println!("<- {r:?}");
+        match r.payload {
+            Some(relay_core::proto::v1::server_message::Payload::Pair(p)) if p.ok => {
+                (p.token_id, p.token)
+            }
+            _ => return Ok(()),
+        }
+    } else {
+        (5, b"bogus".to_vec())
+    };
+    write_frame(&mut tls, &send(3, C::Auth(AuthRequest { token_id, token }))).await?;
+    for _ in 0..3 {
+        match read_frame::<_, ServerMessage>(&mut tls).await {
+            Ok(m) => println!("<- {m:?}"),
+            Err(e) => {
+                println!("closed: {e}");
+                break;
+            }
+        }
+    }
+    Ok(())
+}

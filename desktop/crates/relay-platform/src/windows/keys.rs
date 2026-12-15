@@ -27,7 +27,15 @@ pub fn named(key: Key) -> VIRTUAL_KEY {
 pub fn is_extended(vk: VIRTUAL_KEY) -> bool {
     matches!(
         vk,
-        VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_DELETE
+        VK_LEFT
+            | VK_RIGHT
+            | VK_UP
+            | VK_DOWN
+            | VK_HOME
+            | VK_END
+            | VK_PRIOR
+            | VK_NEXT
+            | VK_DELETE
             | VK_LWIN
     )
 }
