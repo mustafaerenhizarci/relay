@@ -51,8 +51,8 @@ class PointerChannel(
     fun start() {
         jobs += scope.launch { sendLoop() }
         jobs += scope.launch { ackLoop() }
-        wake.trySend(Unit) // initial probe
         synchronized(lock) { probePending = true }
+        wake.trySend(Unit) // initial probe, so the computer acks right away
     }
 
     fun stop() {
