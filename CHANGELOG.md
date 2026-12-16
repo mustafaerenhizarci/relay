@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/mustafaerenhizarci/relay/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **android:** download updates from GitHub and install with one tap ([30bdbf0](https://github.com/mustafaerenhizarci/relay/commit/30bdbf0ff37aee0d73a022983862ba5e8c2bfc01))
+* **desktop:** update automatically from GitHub Releases ([c7424ac](https://github.com/mustafaerenhizarci/relay/commit/c7424acb85c7a787b8f4c676b4ce251a95a391ad))
+
 ## [0.3.0](https://github.com/mustafaerenhizarci/relay/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
