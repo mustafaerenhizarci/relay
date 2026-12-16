@@ -23,6 +23,9 @@ pub fn refresh(window: &MainWindow, state: &Shared, last_uri: &mut String) {
     window.set_connected_name(SharedString::from(st.connected.clone().unwrap_or_default()));
     window.set_status_text(SharedString::from(status_text(&st.connected)));
     window.set_needs_permission(!st.has_permission);
+    window.set_update_status(SharedString::from(
+        st.update_status.clone().unwrap_or_default(),
+    ));
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

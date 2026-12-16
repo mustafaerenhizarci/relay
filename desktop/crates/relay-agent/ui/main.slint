@@ -63,6 +63,7 @@ export component MainWindow inherits Window {
     in property <bool> needs-permission: false;
     in property <string> version: "";
     in property <[Device]> devices: [];
+    in property <string> update-status: "";
 
     // While a phone is connected the pairing code folds away.
     property <bool> pair-open: false;
@@ -284,8 +285,16 @@ export component MainWindow inherits Window {
                 }
             }
 
+            if root.update-status != "": Text {
+                text: root.update-status;
+                color: #a5b4fc;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
             Text {
-                text: "Relay " + root.version + " · runs in the menu bar / tray";
+                text: "Relay " + root.version + " · runs in the menu bar / tray · updates automatically";
                 color: #52525b;
                 font-size: 11px;
                 horizontal-alignment: center;

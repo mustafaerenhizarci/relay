@@ -13,6 +13,8 @@ pub struct AppState {
     pub host: String,
     pub port: u16,
     pub host_name: String,
+    /// "Downloading Relay 0.4.0…" while an update is in progress.
+    pub update_status: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<AppState>>;
