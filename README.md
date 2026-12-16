@@ -22,6 +22,7 @@ Control your Mac or Windows PC from your Android phone over your home network: t
 | Keyboard extras: typed-text preview, copy / paste, paste the phone's clipboard | 0.3 |
 | Gestures: pinch to zoom, three-finger swipes (Mission Control / Task View, desktops), haptics | 0.3 |
 | Computer list on launch, quick switching, custom names, reconnect without re-pairing | 0.3 |
+| Automatic updates from GitHub Releases (computers install themselves; phone: one tap) | 0.4 |
 | Sleep / lock / shutdown | 0.4 |
 | Custom shortcut buttons, presentation mode | 0.4 |
 | Send files, Wake-on-LAN, multiple computers | 0.5 |
@@ -75,3 +76,5 @@ cd android && ./gradlew installDebug
   One-time setup: `rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-packager cargo-xwin`, `brew install llvm lld makensis protobuf`, and the Android release keystore in `~/.config/relay/` (`release.jks` + `release-keystore.txt`).
 
   macOS builds are signed with a self-signed **Relay Local Signing** certificate from the login keychain (its key is backed up in `~/.config/relay/sign.key`). A stable certificate keeps the Accessibility permission across updates; ad-hoc signatures tie it to one exact build. Not notarized: open the app the first time with right-click → Open.
+
+  Automatic updates: every release carries `manifest.json` + `manifest.sig`, an Ed25519 signature made with `~/.config/relay/update-signing.key` (back it up; never commit it). Desktop agents check the latest GitHub release every 6 hours, verify the signature and the installer's SHA-256, and install once no phone is connected. The Android app downloads the new APK and shows an **Update** button; Android itself only accepts an APK signed with the same release key.

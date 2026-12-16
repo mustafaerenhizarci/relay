@@ -47,6 +47,11 @@ package() { # <target> <format> <suffix> <ext>
   cp "$out" "$dist/Relay-$version-$suffix.$ext"
 }
 
+if [[ ! -f "$HOME/.config/relay/update-signing.key" ]]; then
+  echo "error: ~/.config/relay/update-signing.key is missing (signs update manifests, see README)." >&2
+  exit 1
+fi
+
 if ! security find-identity 2>/dev/null | grep -q "Relay Local Signing"; then
   echo "error: the 'Relay Local Signing' certificate is missing from the login keychain (see README)." >&2
   exit 1
@@ -56,6 +61,11 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   step "macOS $target"
   (cd desktop && cargo build --release -p relay-agent --target "$target")
   package "$target" dmg "macos-${target%%-*}" dmg
+  # The app bundle itself, for automatic updates.
+  rm -rf desktop/target/packager
+  (cd desktop && cargo packager --release -p relay-agent --target "$target" --formats app --quite)
+  arch="${target%%-*}"; [[ "$arch" == aarch64 ]] && arch=arm64 || arch=x64
+  tar -czf "$dist/Relay-$version-macos-$arch.app.tar.gz" -C desktop/target/packager Relay.app
 done
 mv "$dist/Relay-$version-macos-aarch64.dmg" "$dist/Relay-$version-macos-arm64.dmg"
 mv "$dist/Relay-$version-macos-x86_64.dmg" "$dist/Relay-$version-macos-x64.dmg"
@@ -81,6 +91,9 @@ fi
     ./gradlew --quiet assembleRelease
 )
 cp android/app/build/outputs/apk/release/app-release.apk "$dist/Relay-$version-android.apk"
+
+step "Update manifest (signed with ~/.config/relay/update-signing.key)"
+(cd desktop && cargo run --quiet --release -p relay-core --example sign-update -- "$dist" "$version")
 
 step "Artifacts"
 ls -lh "$dist"
