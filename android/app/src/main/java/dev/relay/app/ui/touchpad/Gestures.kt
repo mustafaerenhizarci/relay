@@ -25,12 +25,10 @@ private const val TAP_MAX_MS = 200L
 private const val DOUBLE_TAP_MS = 300L
 /** Three-finger travel (dp) that triggers a swipe. */
 private const val SWIPE_DP = 56f
-/** Finger-spread ratio per zoom step. */
-private const val PINCH_STEP = 1.22f
 /** A haptic detent every this many dp of scrolling. */
 private const val SCROLL_DETENT_DP = 36f
 
-enum class Gesture { SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT, ZOOM_IN, ZOOM_OUT }
+enum class Gesture { SWIPE_UP, SWIPE_DOWN, SWIPE_LEFT, SWIPE_RIGHT }
 
 interface TouchpadActions {
     fun move(dx: Float, dy: Float)
@@ -42,12 +40,10 @@ interface TouchpadActions {
     fun scrollDetent()
 }
 
-private enum class TwoFinger { UNDECIDED, SCROLL, PINCH }
-
 /**
  * Laptop-trackpad gestures:
  * - one finger moves the pointer (with acceleration), a quick tap clicks
- * - two fingers scroll or pinch to zoom; a two-finger tap right-clicks
+ * - two fingers scroll; a two-finger tap right-clicks
  * - three fingers swipe (app switcher / desktops); a three-finger tap middle-clicks
  * - double-tap and hold, then move, drags; lifting the finger drops
  */
@@ -65,8 +61,6 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
             var maxPointers = 1
             var travel = 0f
             var upTime = down.uptimeMillis
-            var twoFinger = TwoFinger.UNDECIDED
-            var pinchBase = 0f
             var scrollSinceDetent = 0f
             var swipe = Offset.Zero
             var swiped = false
@@ -91,30 +85,15 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
                     }
                     pressed.size == 2 && maxPointers == 2 -> {
                         val d = centroidChange(pressed)
-                        val spread = (pressed[0].position - pressed[1].position).getDistance()
-                        val spreadBefore = (pressed[0].previousPosition - pressed[1].previousPosition).getDistance()
-                        travel += d.getDistance() + abs(spread - spreadBefore)
-                        if (pinchBase == 0f) pinchBase = spread
-                        if (twoFinger == TwoFinger.UNDECIDED && travel > slop) {
-                            // Fingers moving apart/together faster than they travel together = pinch.
-                            twoFinger = if (abs(spread - pinchBase) > travel * 0.6f) TwoFinger.PINCH else TwoFinger.SCROLL
-                            pinchBase = spread
-                        }
-                        when (twoFinger) {
-                            TwoFinger.SCROLL -> if (d != Offset.Zero) {
-                                val sign = if (settings.naturalScroll) 1f else -1f
-                                actions.scroll(sign * d.x / density * SCROLL_GAIN, sign * d.y / density * SCROLL_GAIN)
-                                scrollSinceDetent += d.getDistance() / density
-                                if (scrollSinceDetent > SCROLL_DETENT_DP) {
-                                    scrollSinceDetent = 0f
-                                    actions.scrollDetent()
-                                }
+                        travel += d.getDistance()
+                        if (travel > slop && d != Offset.Zero) {
+                            val sign = if (settings.naturalScroll) 1f else -1f
+                            actions.scroll(sign * d.x / density * SCROLL_GAIN, sign * d.y / density * SCROLL_GAIN)
+                            scrollSinceDetent += d.getDistance() / density
+                            if (scrollSinceDetent > SCROLL_DETENT_DP) {
+                                scrollSinceDetent = 0f
+                                actions.scrollDetent()
                             }
-                            TwoFinger.PINCH -> when {
-                                spread > pinchBase * PINCH_STEP -> { actions.gesture(Gesture.ZOOM_IN); pinchBase = spread }
-                                spread < pinchBase / PINCH_STEP -> { actions.gesture(Gesture.ZOOM_OUT); pinchBase = spread }
-                            }
-                            TwoFinger.UNDECIDED -> {}
                         }
                     }
                     pressed.size >= 3 -> {
