@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/mustafaerenhizarci/relay/compare/v0.5.0...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* live screen view and hold-to-drag on the touchpad ([e3e4882](https://github.com/mustafaerenhizarci/relay/commit/e3e4882890a8a2dacca3f857eb9fad06a4867157))
+
 ## [0.5.0](https://github.com/mustafaerenhizarci/relay/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
