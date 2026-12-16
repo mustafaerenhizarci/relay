@@ -8,6 +8,8 @@ pub struct AppState {
     pub pairing: PairingStore,
     /// Name of the phone currently controlling this computer.
     pub connected: Option<String>,
+    /// Token id of the connected phone (names aren't unique).
+    pub connected_token: Option<u32>,
     pub has_permission: bool,
     pub fingerprint: String,
     pub host: String,
