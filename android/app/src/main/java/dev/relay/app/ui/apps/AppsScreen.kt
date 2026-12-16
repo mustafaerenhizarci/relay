@@ -64,6 +64,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -77,6 +82,41 @@ import dev.relay.app.net.RemoteDisplay
 import dev.relay.app.ui.common.rememberHaptics
 import dev.relay.proto.AppActionKind
 
+/** "Open now" (running apps) and "All apps" (installed apps to start). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppsScreen(client: RelayClient, os: HostOs, hapticsOn: Boolean, modifier: Modifier = Modifier) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics(hapticsOn)
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    Column(modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        ) {
+            listOf("Open now", "All apps").forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = showAll == (i == 1),
+                    onClick = { haptics.tick(); showAll = i == 1 },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                ) { Text(label) }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (showAll) {
+                LaunchGrid(client, onLaunch = { app ->
+                    haptics.click()
+                    client.launch(app)
+                    scope.launch { snackbar.showSnackbar("Opening ${app.name}…") }
+                })
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            } else {
+                OpenApps(client, os, hapticsOn)
+            }
+        }
+    }
+}
+
 /**
  * Open apps (macOS) or windows (Windows) as a launcher-style grid, grouped by
  * screen when several are connected. Tap brings an app to the front; hold
@@ -84,7 +124,7 @@ import dev.relay.proto.AppActionKind
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppsScreen(client: RelayClient, os: HostOs, hapticsOn: Boolean, modifier: Modifier = Modifier) {
+private fun OpenApps(client: RelayClient, os: HostOs, hapticsOn: Boolean, modifier: Modifier = Modifier) {
     DisposableEffect(client) {
         client.watchApps(true)
         onDispose { client.watchApps(false) }

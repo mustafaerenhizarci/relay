@@ -33,6 +33,11 @@ import dev.relay.proto.TextInput
 import dev.relay.proto.VolumeSet
 import dev.relay.proto.VolumeStep
 import dev.relay.proto.WatchApps
+import dev.relay.proto.LaunchApp
+import dev.relay.proto.ListInstalled
+import dev.relay.proto.PowerCommand
+import dev.relay.proto.PowerAction
+import dev.relay.proto.WatchStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -81,10 +86,37 @@ data class RemoteApp(
 /** A screen connected to the computer. */
 data class RemoteDisplay(val id: String, val name: String, val primary: Boolean, val width: Int, val height: Int)
 
+/** Live figures from the computer's System screen. */
+data class Stats(
+    val cpuPercent: Float,
+    val memoryUsed: Long,
+    val memoryTotal: Long,
+    val diskUsed: Long,
+    val diskTotal: Long,
+    val uptimeSecs: Long,
+    /** -1 if the computer has no battery. */
+    val batteryPercent: Int,
+    val charging: Boolean,
+    val top: List<ProcessUsage>,
+)
+
+data class ProcessUsage(val name: String, val cpuPercent: Float, val memoryBytes: Long)
+
+/** Details that don't change, sent once per watch. */
+data class SystemInfo(val osName: String, val cpuName: String, val cores: Int)
+
+/** An app installed on the computer that can be started. */
+data class InstalledApp(val id: String, val name: String)
+
 private class FatalError(val reason: FailReason, message: String) : Exception(message)
 
 /** The single connection to a computer, with automatic reconnects. */
-class RelayClient(private val store: HostStore, private val discovery: Discovery) {
+class RelayClient(
+    private val store: HostStore,
+    private val discovery: Discovery,
+    iconDir: java.io.File,
+) {
+    private val iconCache = IconCache(iconDir)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ids = AtomicInteger(1)
 
@@ -118,7 +150,20 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
     private val _clipboard = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val clipboard: SharedFlow<String> = _clipboard
 
+    private val _stats = MutableStateFlow<Stats?>(null)
+    val stats: StateFlow<Stats?> = _stats.asStateFlow()
+    private val _systemInfo = MutableStateFlow<SystemInfo?>(null)
+    val systemInfo: StateFlow<SystemInfo?> = _systemInfo.asStateFlow()
+
+    /** Apps installed on the computer; null until the list arrives. */
+    private val _installed = MutableStateFlow<List<InstalledApp>?>(null)
+    val installed: StateFlow<List<InstalledApp>?> = _installed.asStateFlow()
+    private val _installedIcons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val installedIcons: StateFlow<Map<String, Bitmap>> = _installedIcons.asStateFlow()
+    @Volatile private var askedForIcons = false
+
     @Volatile private var watchingApps = false
+    @Volatile private var watchingStats = false
 
     private var connectionJob: Job? = null
     private var outgoing = Channel<ClientMessage>(Channel.UNLIMITED)
@@ -306,8 +351,12 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
             _apps.value = null
             _icons.value = emptyMap()
             _displays.value = emptyList()
+            // Installed apps reload per connection; their icons come from the disk cache.
+            _installed.value = null
+            _installedIcons.value = emptyMap()
             _state.value = ConnState.Connected(host)
             if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
+            if (watchingStats) send { setWatchStats(WatchStats.newBuilder().setEnabled(true)) }
 
             val writer = launch(Dispatchers.IO) {
                 for (m in outgoing) output.writeClientMessage(m)
@@ -376,6 +425,33 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
             }
             m.hasError() -> _errors.tryEmit(m.error.message)
             m.hasClipboard() -> _clipboard.tryEmit(m.clipboard.text)
+            m.hasStats() -> {
+                val st = m.stats
+                if (st.osName.isNotEmpty() || st.cpuName.isNotEmpty()) {
+                    _systemInfo.value = SystemInfo(st.osName, st.cpuName, st.cpuCores)
+                }
+                _stats.value = Stats(
+                    cpuPercent = st.cpuPercent,
+                    memoryUsed = st.memoryUsed,
+                    memoryTotal = st.memoryTotal,
+                    diskUsed = st.diskUsed,
+                    diskTotal = st.diskTotal,
+                    uptimeSecs = st.uptimeSecs,
+                    batteryPercent = st.batteryPercent,
+                    charging = st.charging,
+                    top = st.topList.map { ProcessUsage(it.name, it.cpuPercent, it.memoryBytes) },
+                )
+            }
+            m.hasInstalled() -> onInstalled(m.installed.appsList.map { InstalledApp(it.id, it.name) })
+            m.hasInstalledIcons() -> {
+                val fp = currentFingerprint() ?: return
+                val decoded = m.installedIcons.iconsMap.mapNotNull { (id, png) ->
+                    val bytes = png.toByteArray()
+                    iconCache.put(fp, id, bytes)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { id to it }
+                }
+                _installedIcons.value += decoded
+            }
         }
     }
 
@@ -430,6 +506,42 @@ class RelayClient(private val store: HostStore, private val discovery: Discovery
     }
 
     fun media(action: MediaAction) = send { setMedia(MediaKey.newBuilder().setAction(action)) }
+
+    /** Starts or stops live CPU / memory figures (the System screen is visible). */
+    fun watchStats(enabled: Boolean) {
+        watchingStats = enabled
+        if (!enabled) _stats.value = null
+        send { setWatchStats(WatchStats.newBuilder().setEnabled(enabled)) }
+    }
+
+    fun power(action: PowerAction) = send { setPower(PowerCommand.newBuilder().setAction(action)) }
+
+    /** Fetches the installed apps; icons come from the cache or the computer. */
+    fun listInstalled() {
+        askedForIcons = false
+        send { setListInstalled(ListInstalled.newBuilder().setIcons(false)) }
+    }
+
+    fun launch(app: InstalledApp) = send { setLaunchApp(LaunchApp.newBuilder().setId(app.id)) }
+
+    private fun currentFingerprint(): String? = (_state.value as? ConnState.Connected)?.host?.fingerprint
+
+    /** Shows cached icons, then asks the computer only for the missing ones. */
+    private fun onInstalled(apps: List<InstalledApp>) {
+        _installed.value = apps
+        val fp = currentFingerprint() ?: return
+        val known = _installedIcons.value
+        val loaded = apps.filter { it.id !in known }.mapNotNull { a ->
+            iconCache.get(fp, a.id)?.let { a.id to it }
+        }
+        if (loaded.isNotEmpty()) _installedIcons.value = known + loaded
+        if (askedForIcons) return
+        askedForIcons = true
+        val have = _installedIcons.value.keys.intersect(apps.map { it.id }.toSet())
+        if (have.size < apps.size) {
+            send { setListInstalled(ListInstalled.newBuilder().setIcons(true).addAllHaveIcons(have)) }
+        }
+    }
 
     /** Asks for the computer's clipboard; the answer arrives on [clipboard]. */
     fun requestClipboard(delayMs: Long = 0) {

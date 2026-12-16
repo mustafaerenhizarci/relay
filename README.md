@@ -20,12 +20,16 @@ Control your Mac or Windows PC from your Android phone over your home network: t
 | Multiple screens: apps grouped by screen, move a window to another screen | 0.3 |
 | Media: play / pause, next, previous | 0.3 |
 | Keyboard extras: typed-text preview, copy / paste, paste the phone's clipboard | 0.3 |
-| Gestures: pinch to zoom, three-finger swipes (Mission Control / Task View, desktops), haptics | 0.3 |
+| Gestures: three-finger swipes (Mission Control / Task View, desktops), haptics | 0.3 |
 | Computer list on launch, quick switching, custom names, reconnect without re-pairing | 0.3 |
 | Automatic updates from GitHub Releases (computers install themselves; phone: one tap) | 0.4 |
-| Sleep / lock / shutdown | 0.4 |
-| Custom shortcut buttons, presentation mode | 0.4 |
-| Send files, Wake-on-LAN, multiple computers | 0.5 |
+| System: live CPU, memory, disk, battery and busiest apps (only while the screen is open) | 0.5 |
+| Power: lock, sleep, screen off, restart, shut down, sign out | 0.5 |
+| Start any installed app from the phone | 0.5 |
+| Start at login (switch in the desktop window) | 0.5 |
+| See the computer's screen live | 0.6 |
+| Custom shortcut buttons, presentation mode | later |
+| Send files, Wake-on-LAN | later |
 
 ## Install
 
