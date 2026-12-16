@@ -29,15 +29,23 @@ pub struct PairingStore {
 impl PairingStore {
     pub fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("devices.json");
-        let devices = match std::fs::read(&path) {
+        let devices: Vec<PairedDevice> = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
             Err(_) => Vec::new(),
         };
-        Ok(Self {
+        let count = devices.len();
+        let store = Self {
             path,
-            devices,
+            devices: dedupe(devices),
             pending: None,
-        })
+        };
+        // Before 0.5 re-pairing a phone added it again; keep its newest pairing.
+        if store.devices.len() != count
+            && let Err(e) = store.save()
+        {
+            tracing::error!("saving paired devices: {e:#}");
+        }
+        Ok(store)
     }
 
     /// Creates a new one-time code (32 hex chars), replacing any previous one.
@@ -73,9 +81,12 @@ impl PairingStore {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        let name: String = device_name.chars().take(64).collect();
+        // The same phone pairing again replaces its old entry.
+        self.devices.retain(|d| d.name != name);
         self.devices.push(PairedDevice {
             token_id,
-            name: device_name.chars().take(64).collect(),
+            name,
             paired_at,
             token_hash: hash(&token),
         });
@@ -109,6 +120,19 @@ impl PairingStore {
         }
         crate::identity::write_private(&self.path, &serde_json::to_vec_pretty(&self.devices)?)
     }
+}
+
+/// One entry per device name: the most recent pairing wins.
+fn dedupe(devices: Vec<PairedDevice>) -> Vec<PairedDevice> {
+    let mut out: Vec<PairedDevice> = Vec::new();
+    for d in devices {
+        match out.iter_mut().find(|o| o.name == d.name) {
+            Some(o) if d.paired_at >= o.paired_at => *o = d,
+            Some(_) => {}
+            None => out.push(d),
+        }
+    }
+    out
 }
 
 fn hash(token: &[u8]) -> String {

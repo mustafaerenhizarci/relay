@@ -37,7 +37,7 @@ pub fn refresh(window: &MainWindow, state: &Shared, last_uri: &mut String) {
         .map(|d| Device {
             id: d.token_id as i32,
             name: SharedString::from(d.name.as_str()),
-            subtitle: SharedString::from(if st.connected.as_deref() == Some(d.name.as_str()) {
+            subtitle: SharedString::from(if st.connected_token == Some(d.token_id) {
                 "Connected now".to_string()
             } else {
                 format!("Paired {}", ago(now.saturating_sub(d.paired_at)))
