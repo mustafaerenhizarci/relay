@@ -9,6 +9,7 @@ mod server;
 mod tray;
 mod udp;
 mod ui;
+mod update;
 
 use anyhow::{Context, Result};
 use app_state::{AppState, Shared};
@@ -67,6 +68,7 @@ fn main() -> Result<()> {
         host,
         port,
         host_name: host_name.clone(),
+        update_status: None,
     }));
 
     let udp_slot: udp::UdpSlot = Arc::new(Mutex::new(None));
@@ -84,6 +86,7 @@ fn main() -> Result<()> {
     let _mdns = discovery::advertise(port, &host_name, &identity.fingerprint_hex())
         .map_err(|e| tracing::warn!("mDNS advertisement failed: {e:#}"))
         .ok();
+    runtime.spawn(update::run(state.clone()));
 
     run_ui(state, platform)?;
     runtime.shutdown_timeout(Duration::from_millis(200));

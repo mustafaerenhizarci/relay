@@ -6,6 +6,7 @@ pub mod identity;
 pub mod pairing;
 pub mod proto;
 pub mod udp_crypto;
+pub mod update;
 
 /// Wire protocol version; bumped only on incompatible changes.
 pub const PROTOCOL_VERSION: u32 = 1;
