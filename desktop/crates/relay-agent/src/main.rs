@@ -2,10 +2,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app_state;
+mod autostart;
 mod discovery;
 #[cfg(target_os = "macos")]
 mod macos;
 mod server;
+mod stats;
 mod tray;
 mod udp;
 mod ui;
@@ -63,6 +65,7 @@ fn main() -> Result<()> {
     let state: Shared = Arc::new(Mutex::new(AppState {
         pairing,
         connected: None,
+        connected_token: None,
         has_permission,
         fingerprint: identity.fingerprint_hex(),
         host,
@@ -88,6 +91,7 @@ fn main() -> Result<()> {
         .ok();
     runtime.spawn(update::run(state.clone()));
 
+    autostart::init();
     run_ui(state, platform)?;
     runtime.shutdown_timeout(Duration::from_millis(200));
     Ok(())
@@ -126,6 +130,16 @@ fn run_ui(state: Shared, platform: Arc<dyn relay_platform::Platform>) -> Result<
             state.lock().pairing.begin_pairing();
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &state);
+            }
+        });
+    }
+    window.set_autostart(autostart::enabled().map_or(-1, i32::from));
+    {
+        let weak = window.as_weak();
+        window.on_set_autostart(move |on| {
+            autostart::set(on);
+            if let Some(w) = weak.upgrade() {
+                w.set_autostart(autostart::enabled().map_or(-1, i32::from));
             }
         });
     }
@@ -206,7 +220,9 @@ fn run_ui(state: Shared, platform: Arc<dyn relay_platform::Platform>) -> Result<
             }
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &state);
-                if state.lock().pairing.devices().is_empty() {
+                // At login Relay starts quietly in the tray.
+                let background = std::env::args().any(|a| a == autostart::BACKGROUND_ARG);
+                if !background && state.lock().pairing.devices().is_empty() {
                     show(&w);
                 }
             }

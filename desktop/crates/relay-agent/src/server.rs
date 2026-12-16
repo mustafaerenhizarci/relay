@@ -1,6 +1,7 @@
 //! TLS control server: handshake, pairing, auth, and input dispatch.
 
 use crate::app_state::{self, Shared};
+use crate::stats;
 use crate::udp::{UdpSession, UdpSlot};
 use anyhow::{Context, Result, bail};
 use rand::RngExt;
@@ -12,7 +13,7 @@ use relay_core::proto::v1::{
 use relay_core::udp_crypto::Opener;
 use relay_platform::{
     AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, Key, KeyTarget, MediaAction,
-    Modifiers, Platform,
+    Modifiers, Platform, PowerAction,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::collections::HashSet;
@@ -31,6 +32,9 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const VOLUME_POLL: Duration = Duration::from_millis(500);
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
 const APPS_POLL: Duration = Duration::from_secs(1);
+const STATS_POLL: Duration = Duration::from_secs(3);
+/// Installed-app icons per message (~10 KB each).
+const INSTALLED_ICON_BATCH: usize = 16;
 
 pub struct Server {
     pub state: Shared,
@@ -143,7 +147,7 @@ impl Server {
         }
 
         // 2. Pair (optional) then auth
-        let device_name = loop {
+        let (device_name, token_id) = loop {
             let msg = next(incoming, HANDSHAKE_TIMEOUT).await.context("no auth")?;
             match msg.payload {
                 Some(C::Pair(req)) => {
@@ -213,7 +217,7 @@ impl Server {
                         }),
                     )
                     .await;
-                    break name;
+                    break (name, req.token_id);
                 }
                 _ => bail!("expected pair or auth"),
             }
@@ -226,6 +230,7 @@ impl Server {
         {
             let mut st = self.state.lock();
             st.connected = Some(device_name.clone());
+            st.connected_token = Some(token_id);
         }
         app_state::notify_ui();
         tracing::info!("{device_name:?} connected from {peer}");
@@ -235,7 +240,10 @@ impl Server {
             .await;
 
         if *self.active.borrow() == session_id {
-            self.state.lock().connected = None;
+            let mut st = self.state.lock();
+            st.connected = None;
+            st.connected_token = None;
+            drop(st);
             *self.udp.lock() = None;
             app_state::notify_ui();
         }
@@ -266,6 +274,8 @@ impl Server {
         let mut permission_tick = tokio::time::interval(PERMISSION_POLL);
         let mut apps_tick = tokio::time::interval(APPS_POLL);
         let mut apps = AppWatch::default();
+        let mut stats: Option<Box<stats::Sampler>> = None;
+        let mut stats_tick = tokio::time::interval(STATS_POLL);
         let mut deadline = Box::pin(tokio::time::sleep(IDLE_TIMEOUT));
 
         loop {
@@ -280,6 +290,44 @@ impl Server {
                             apps.displays.clear();
                             if w.enabled {
                                 self.push_apps(tx, &mut apps).await;
+                            }
+                            continue;
+                        }
+                        Some(C::WatchStats(w)) => {
+                            stats = if w.enabled {
+                                tokio::task::spawn_blocking(stats::Sampler::new).await.ok().flatten().map(Box::new)
+                            } else {
+                                None
+                            };
+                            // First figures after a second, so CPU usage has a baseline.
+                            stats_tick.reset_after(Duration::from_secs(1));
+                            continue;
+                        }
+                        Some(C::Power(p)) => {
+                            let action = power_action(p.action());
+                            tracing::info!("power: {action:?}");
+                            let platform = self.platform.clone();
+                            let result = tokio::task::spawn_blocking(move || platform.power(action))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            if let Err(message) = result {
+                                send(tx, msg.id, S::Error(pb::Error { message })).await;
+                            }
+                            continue;
+                        }
+                        Some(C::ListInstalled(l)) => {
+                            let have: HashSet<String> = l.have_icons.iter().cloned().collect();
+                            self.push_installed(tx, msg.id, l.icons, have).await;
+                            continue;
+                        }
+                        Some(C::LaunchApp(l)) => {
+                            let platform = self.platform.clone();
+                            let id = l.id.clone();
+                            let result = tokio::task::spawn_blocking(move || platform.launch(&id))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            if let Err(message) = result {
+                                send(tx, msg.id, S::Error(pb::Error { message })).await;
                             }
                             continue;
                         }
@@ -320,6 +368,18 @@ impl Server {
                         self.state.lock().has_permission = p;
                         app_state::notify_ui();
                         send(tx, 0, S::Agent(AgentState { input_permission: p })).await;
+                    }
+                }
+                _ = stats_tick.tick(), if stats.is_some() => {
+                    if let Some(mut sampler) = stats.take()
+                        && let Ok((sampler, sample)) = tokio::task::spawn_blocking(move || {
+                            let sample = sampler.sample();
+                            (sampler, sample)
+                        })
+                        .await
+                    {
+                        stats = Some(sampler);
+                        send(tx, 0, S::Stats(sample)).await;
                     }
                 }
                 _ = apps_tick.tick(), if apps.enabled => {
@@ -409,9 +469,67 @@ impl Server {
                     p.key(KeyTarget::Char('v'), Modifiers(cmd));
                 }
             }
-            C::Hello(_) | C::Pair(_) | C::Auth(_) | C::WatchApps(_) | C::AppAction(_) => {}
+            C::Hello(_)
+            | C::Pair(_)
+            | C::Auth(_)
+            | C::WatchApps(_)
+            | C::AppAction(_)
+            | C::WatchStats(_)
+            | C::Power(_)
+            | C::ListInstalled(_)
+            | C::LaunchApp(_) => {}
         }
         None
+    }
+
+    /// Sends the installed apps, then (if asked) their icons in batches.
+    async fn push_installed(
+        &self,
+        tx: &mpsc::Sender<ServerMessage>,
+        reply_to: u32,
+        icons: bool,
+        have: HashSet<String>,
+    ) {
+        let platform = self.platform.clone();
+        let Ok(list) = tokio::task::spawn_blocking(move || platform.installed_apps()).await else {
+            return;
+        };
+        let ids: Vec<String> = list
+            .iter()
+            .map(|a| a.id.clone())
+            .filter(|id| !have.contains(id))
+            .collect();
+        let apps = list
+            .into_iter()
+            .map(|a| pb::InstalledApp {
+                id: a.id,
+                name: a.name,
+            })
+            .collect();
+        send(tx, reply_to, S::Installed(pb::InstalledApps { apps })).await;
+        if !icons {
+            return;
+        }
+        for batch in ids.chunks(INSTALLED_ICON_BATCH) {
+            let platform = self.platform.clone();
+            let batch = batch.to_vec();
+            let Ok(icons) = tokio::task::spawn_blocking(move || {
+                batch
+                    .into_iter()
+                    .filter_map(|id| platform.installed_icon(&id).map(|png| (id, png)))
+                    .collect()
+            })
+            .await
+            else {
+                return;
+            };
+            send(
+                tx,
+                reply_to,
+                S::InstalledIcons(pb::InstalledIcons { icons }),
+            )
+            .await;
+        }
     }
 
     /// Sends the app list if it changed; icons go out once per app.
@@ -493,6 +611,17 @@ struct AppWatch {
     last: Vec<AppInfo>,
     displays: Vec<DisplayInfo>,
     icons_sent: HashSet<String>,
+}
+
+fn power_action(action: pb::PowerAction) -> PowerAction {
+    match action {
+        pb::PowerAction::PowerSleep => PowerAction::Sleep,
+        pb::PowerAction::PowerLock => PowerAction::Lock,
+        pb::PowerAction::PowerDisplayOff => PowerAction::DisplayOff,
+        pb::PowerAction::PowerRestart => PowerAction::Restart,
+        pb::PowerAction::PowerShutDown => PowerAction::ShutDown,
+        pb::PowerAction::PowerSignOut => PowerAction::SignOut,
+    }
 }
 
 fn app_action(kind: pb::AppActionKind, display_id: &str) -> AppActionKind {

@@ -162,6 +162,24 @@ pub enum MediaAction {
     Previous,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    Sleep,
+    Lock,
+    DisplayOff,
+    Restart,
+    ShutDown,
+    SignOut,
+}
+
+/// An app that can be started (installed, not necessarily running).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledApp {
+    /// Opaque id (a path); only ids from [`Platform::installed_apps`] launch.
+    pub id: String,
+    pub name: String,
+}
+
 /// Icon edge length in pixels for [`Platform::app_icon`].
 pub const ICON_SIZE: u32 = 96;
 
@@ -191,6 +209,11 @@ pub trait Platform: Send + Sync {
     /// Connected displays, primary first.
     fn displays(&self) -> Vec<DisplayInfo>;
     fn media(&self, action: MediaAction);
+    fn power(&self, action: PowerAction) -> Result<(), String>;
+    /// Apps the user can start, by name.
+    fn installed_apps(&self) -> Vec<InstalledApp>;
+    fn installed_icon(&self, id: &str) -> Option<Vec<u8>>;
+    fn launch(&self, id: &str) -> Result<(), String>;
 }
 
 pub fn platform() -> Arc<dyn Platform> {

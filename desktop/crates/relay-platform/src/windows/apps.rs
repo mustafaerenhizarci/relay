@@ -415,24 +415,28 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
         if lines == 0 {
             return None;
         }
-        // BGRA -> RGBA; icons without alpha get an opaque alpha channel.
-        let has_alpha = pixels.chunks(4).any(|p| p[3] != 0);
-        for p in pixels.chunks_mut(4) {
-            p.swap(0, 2);
-            if !has_alpha {
-                p[3] = 255;
-            }
-        }
-        let mut out = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut out, ICON_SIZE, ICON_SIZE);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut writer = enc.write_header().ok()?;
-            writer.write_image_data(&pixels).ok()?;
-        }
-        Some(out)
+        bgra_to_png(pixels)
     }
+}
+
+/// [`ICON_SIZE`]² BGRA pixels to PNG; icons without alpha become opaque.
+pub(crate) fn bgra_to_png(mut pixels: Vec<u8>) -> Option<Vec<u8>> {
+    let has_alpha = pixels.chunks(4).any(|p| p[3] != 0);
+    for p in pixels.chunks_mut(4) {
+        p.swap(0, 2);
+        if !has_alpha {
+            p[3] = 255;
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, ICON_SIZE, ICON_SIZE);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(&pixels).ok()?;
+    }
+    Some(out)
 }
 
 fn alt_tap() {
