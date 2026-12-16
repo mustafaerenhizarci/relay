@@ -6,9 +6,10 @@ mod launcher;
 mod media;
 mod permissions;
 mod power;
+mod screen;
 
 use crate::{
-    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, InstalledApp, KeyTarget,
+    AppActionKind, AppInfo, Button, ButtonAction, Capture, DisplayInfo, InstalledApp, KeyTarget,
     MediaAction, Modifiers, Platform, PowerAction,
 };
 
@@ -92,5 +93,28 @@ impl Platform for MacPlatform {
     }
     fn launch(&self, id: &str) -> Result<(), String> {
         launcher::launch(id)
+    }
+    fn screens(&self) -> Vec<DisplayInfo> {
+        apps::displays()
+    }
+    fn has_screen_permission(&self) -> bool {
+        permissions::can_capture_screen()
+    }
+    fn request_screen_permission(&self) {
+        permissions::request_screen_capture();
+    }
+    fn start_capture(
+        &self,
+        display_id: &str,
+        max_width: u32,
+        fps: u32,
+    ) -> Result<Box<dyn Capture>, String> {
+        let id = display_id
+            .parse()
+            .unwrap_or_else(|_| core_graphics::display::CGDisplay::main().id);
+        screen::start(id, max_width, fps)
+    }
+    fn pointer_to(&self, x: f64, y: f64) {
+        self.input.move_to(x, y);
     }
 }

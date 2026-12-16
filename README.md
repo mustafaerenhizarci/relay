@@ -27,7 +27,8 @@ Control your Mac or Windows PC from your Android phone over your home network: t
 | Power: lock, sleep, screen off, restart, shut down, sign out | 0.5 |
 | Start any installed app from the phone | 0.5 |
 | Start at login (switch in the desktop window) | 0.5 |
-| See the computer's screen live | 0.6 |
+| See the computer's screen live and control it by touch | 0.6 |
+| Touchpad: hold to drag, drag lock | 0.6 |
 | Custom shortcut buttons, presentation mode | later |
 | Send files, Wake-on-LAN | later |
 

@@ -1,6 +1,7 @@
 //! TLS control server: handshake, pairing, auth, and input dispatch.
 
 use crate::app_state::{self, Shared};
+use crate::screen::ScreenStream;
 use crate::stats;
 use crate::udp::{UdpSession, UdpSlot};
 use anyhow::{Context, Result, bail};
@@ -275,6 +276,8 @@ impl Server {
         let mut apps_tick = tokio::time::interval(APPS_POLL);
         let mut apps = AppWatch::default();
         let mut stats: Option<Box<stats::Sampler>> = None;
+        let mut screen: Option<ScreenStream> = None;
+        let mut screens: Vec<DisplayInfo> = Vec::new();
         let mut stats_tick = tokio::time::interval(STATS_POLL);
         let mut deadline = Box::pin(tokio::time::sleep(IDLE_TIMEOUT));
 
@@ -290,6 +293,35 @@ impl Server {
                             apps.displays.clear();
                             if w.enabled {
                                 self.push_apps(tx, &mut apps).await;
+                            }
+                            continue;
+                        }
+                        Some(C::WatchScreen(w)) => {
+                            screen = None; // stops the previous stream
+                            if w.enabled {
+                                let reply = self.start_screen(w, tx, &mut screen, &mut screens).await;
+                                send(tx, msg.id, S::ScreenState(reply)).await;
+                            }
+                            continue;
+                        }
+                        Some(C::ScreenAck(a)) => {
+                            if let Some(s) = &screen {
+                                s.ack(a.seq);
+                            }
+                            continue;
+                        }
+                        Some(C::PointerTo(p)) => {
+                            if screens.is_empty() {
+                                screens = self.platform.screens();
+                            }
+                            let target = screens
+                                .iter()
+                                .find(|d| d.id == p.display_id)
+                                .or_else(|| screens.iter().find(|d| d.primary));
+                            if let Some(d) = target {
+                                let x = f64::from(d.x) + f64::from(p.x.clamp(0.0, 1.0)) * f64::from(d.width);
+                                let y = f64::from(d.y) + f64::from(p.y.clamp(0.0, 1.0)) * f64::from(d.height);
+                                self.platform.pointer_to(x, y);
                             }
                             continue;
                         }
@@ -477,9 +509,59 @@ impl Server {
             | C::WatchStats(_)
             | C::Power(_)
             | C::ListInstalled(_)
-            | C::LaunchApp(_) => {}
+            | C::LaunchApp(_)
+            | C::WatchScreen(_)
+            | C::ScreenAck(_)
+            | C::PointerTo(_) => {}
         }
         None
+    }
+
+    /// Starts streaming a screen (if allowed) and describes the result.
+    async fn start_screen(
+        &self,
+        w: &pb::WatchScreen,
+        tx: &mpsc::Sender<ServerMessage>,
+        screen: &mut Option<ScreenStream>,
+        screens: &mut Vec<DisplayInfo>,
+    ) -> pb::ScreenState {
+        let platform = self.platform.clone();
+        *screens = tokio::task::spawn_blocking(move || platform.screens())
+            .await
+            .unwrap_or_default();
+        let display_id = screens
+            .iter()
+            .find(|d| d.id == w.display_id)
+            .or_else(|| screens.iter().find(|d| d.primary))
+            .or(screens.first())
+            .map(|d| d.id.clone())
+            .unwrap_or_default();
+        let mut state = pb::ScreenState {
+            permission: self.platform.has_screen_permission(),
+            display_id: display_id.clone(),
+            displays: screens.iter().map(display_pb).collect(),
+            ..Default::default()
+        };
+        if !state.permission {
+            self.platform.request_screen_permission();
+            return state;
+        }
+        let platform = self.platform.clone();
+        let (max_width, fps) = (w.max_width.clamp(320, 2560), w.max_fps.clamp(1, 30));
+        let tx = tx.clone();
+        let started = tokio::task::spawn_blocking(move || {
+            ScreenStream::start(platform, display_id, max_width, fps, tx)
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        match started {
+            Ok(s) => *screen = Some(s),
+            Err(e) => {
+                tracing::warn!("screen capture: {e}");
+                state.error = e;
+            }
+        }
+        state
     }
 
     /// Sends the installed apps, then (if asked) their icons in batches.
@@ -573,18 +655,7 @@ impl Server {
                 }
             })
             .collect();
-        let display_msgs = displays
-            .iter()
-            .map(|d| pb::Display {
-                id: d.id.clone(),
-                name: d.name.clone(),
-                primary: d.primary,
-                x: d.x,
-                y: d.y,
-                width: d.width,
-                height: d.height,
-            })
-            .collect();
+        let display_msgs = displays.iter().map(display_pb).collect();
         watch.last = list;
         watch.displays = displays;
         send(
@@ -611,6 +682,18 @@ struct AppWatch {
     last: Vec<AppInfo>,
     displays: Vec<DisplayInfo>,
     icons_sent: HashSet<String>,
+}
+
+fn display_pb(d: &DisplayInfo) -> pb::Display {
+    pb::Display {
+        id: d.id.clone(),
+        name: d.name.clone(),
+        primary: d.primary,
+        x: d.x,
+        y: d.y,
+        width: d.width,
+        height: d.height,
+    }
 }
 
 fn power_action(action: pb::PowerAction) -> PowerAction {

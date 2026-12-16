@@ -95,6 +95,31 @@ impl Input {
         }
     }
 
+    /// Absolute move to virtual-desktop pixel coordinates.
+    pub fn move_to(&self, x: f64, y: f64) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+        };
+        let (vx, vy, vw, vh) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2),
+            )
+        };
+        // SendInput's absolute coordinates span 0..=65535 across the desktop.
+        let nx = ((x - f64::from(vx)) * 65535.0 / f64::from(vw - 1)).round() as i32;
+        let ny = ((y - f64::from(vy)) * 65535.0 / f64::from(vh - 1)).round() as i32;
+        send(&[mouse(
+            nx.clamp(0, 65535),
+            ny.clamp(0, 65535),
+            0,
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+        )]);
+    }
+
     pub fn button(&self, button: Button, action: ButtonAction) {
         let (down, up) = match button {
             Button::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),

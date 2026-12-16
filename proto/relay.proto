@@ -42,6 +42,9 @@ message ClientMessage {
     PowerCommand power = 28;
     ListInstalled list_installed = 29;
     LaunchApp launch_app = 30;
+    WatchScreen watch_screen = 31;
+    ScreenAck screen_ack = 32;
+    PointerTo pointer_to = 33;
   }
 }
 
@@ -224,6 +227,27 @@ message LaunchApp {
   string id = 1;
 }
 
+// Starts (or retargets) the live screen view; enabled = false stops it.
+// Frames are JPEG, at most max_width wide, sent only when the screen
+// changes and only after the previous frame was acknowledged.
+message WatchScreen {
+  bool enabled = 1;
+  string display_id = 2;  // empty: the primary screen
+  uint32 max_width = 3;
+  uint32 max_fps = 4;
+}
+
+message ScreenAck {
+  uint32 seq = 1;
+}
+
+// Moves the pointer to a point on a screen, as fractions (0..1) of its size.
+message PointerTo {
+  string display_id = 1;
+  float x = 2;
+  float y = 3;
+}
+
 // ---------- PC -> Phone ----------
 
 message ServerMessage {
@@ -241,6 +265,8 @@ message ServerMessage {
     SystemStats stats = 19;
     InstalledApps installed = 20;
     InstalledIcons installed_icons = 21;
+    ScreenState screen_state = 22;
+    ScreenFrame screen_frame = 23;
   }
 }
 
@@ -345,6 +371,22 @@ message InstalledApp {
 
 message InstalledApps {
   repeated InstalledApp apps = 1;
+}
+
+// Answer to WatchScreen: which screens exist and whether capture works.
+message ScreenState {
+  bool permission = 1;     // macOS Screen Recording
+  string error = 2;
+  repeated Display displays = 3;
+  string display_id = 4;   // the screen being shown
+}
+
+message ScreenFrame {
+  uint32 seq = 1;
+  string display_id = 2;
+  bytes jpeg = 3;
+  uint32 width = 4;
+  uint32 height = 5;
 }
 
 // Icons follow InstalledApps in batches (PNG, 96 px).

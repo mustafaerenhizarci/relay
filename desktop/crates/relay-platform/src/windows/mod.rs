@@ -4,9 +4,10 @@ mod input;
 mod keys;
 mod launcher;
 mod power;
+mod screen;
 
 use crate::{
-    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, InstalledApp, KeyTarget,
+    AppActionKind, AppInfo, Button, ButtonAction, Capture, DisplayInfo, InstalledApp, KeyTarget,
     MediaAction, Modifiers, Platform, PowerAction,
 };
 
@@ -77,5 +78,31 @@ impl Platform for WinPlatform {
     }
     fn launch(&self, id: &str) -> Result<(), String> {
         launcher::launch(id)
+    }
+    fn screens(&self) -> Vec<DisplayInfo> {
+        apps::displays()
+    }
+    fn has_screen_permission(&self) -> bool {
+        true
+    }
+    fn request_screen_permission(&self) {}
+    fn start_capture(
+        &self,
+        display_id: &str,
+        max_width: u32,
+        fps: u32,
+    ) -> Result<Box<dyn Capture>, String> {
+        let all = apps::displays();
+        let screen = all
+            .iter()
+            .find(|d| d.id == display_id)
+            .or_else(|| all.iter().find(|d| d.primary))
+            .or(all.first())
+            .cloned()
+            .ok_or("No screen to show.")?;
+        screen::start(screen, max_width, fps)
+    }
+    fn pointer_to(&self, x: f64, y: f64) {
+        self.input.move_to(x, y);
     }
 }

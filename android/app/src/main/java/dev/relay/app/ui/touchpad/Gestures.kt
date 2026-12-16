@@ -1,5 +1,6 @@
 package dev.relay.app.ui.touchpad
 
+import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
@@ -22,6 +23,10 @@ private const val MAX_ACCEL = 4f
 /** Scroll pixels per dp of two-finger travel. */
 private const val SCROLL_GAIN = 2.2f
 private const val TAP_MAX_MS = 200L
+/** Holding one finger still this long starts a drag. */
+private const val HOLD_TO_DRAG_MS = 450L
+/** While dragging, lifting the finger and putting it back within this keeps dragging. */
+private const val DRAG_LOCK_MS = 550L
 private const val DOUBLE_TAP_MS = 300L
 /** Three-finger travel (dp) that triggers a swipe. */
 private const val SWIPE_DP = 56f
@@ -45,7 +50,8 @@ interface TouchpadActions {
  * - one finger moves the pointer (with acceleration), a quick tap clicks
  * - two fingers scroll; a two-finger tap right-clicks
  * - three fingers swipe (app switcher / desktops); a three-finger tap middle-clicks
- * - double-tap and hold, then move, drags; lifting the finger drops
+ * - hold still (or double-tap and hold), then move, drags; lift and touch
+ *   again quickly to keep dragging (drag lock), otherwise lifting drops
  */
 fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions): Modifier =
     pointerInput(settings) {
@@ -54,7 +60,7 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
         var lastTapPos = Offset.Zero
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            val dragging = down.uptimeMillis - lastTapUp < DOUBLE_TAP_MS &&
+            var dragging = down.uptimeMillis - lastTapUp < DOUBLE_TAP_MS &&
                 (down.position - lastTapPos).getDistance() < 48.dp.toPx()
             if (dragging) actions.dragStart()
 
@@ -64,13 +70,32 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
             var scrollSinceDetent = 0f
             var swipe = Offset.Zero
             var swiped = false
-            while (true) {
-                val event = awaitPointerEvent()
+            gesture@ while (true) {
+                // One finger resting still: once it's held long enough, drag.
+                val waitingForHold = !dragging && maxPointers == 1 && travel < slop
+                val event = if (waitingForHold) {
+                    val left = HOLD_TO_DRAG_MS - (SystemClock.uptimeMillis() - down.uptimeMillis)
+                    withTimeoutOrNull(left.coerceAtLeast(1L)) { awaitPointerEvent() } ?: run {
+                        dragging = true
+                        actions.dragStart()
+                        continue@gesture
+                    }
+                } else {
+                    awaitPointerEvent()
+                }
                 val pressed = event.changes.filter { it.pressed }
                 maxPointers = max(maxPointers, pressed.size)
                 event.changes.firstOrNull()?.let { upTime = it.uptimeMillis }
                 if (pressed.isEmpty()) {
                     event.changes.forEach { it.consume() }
+                    if (dragging) {
+                        // Drag lock: touch again quickly to carry on (long drags).
+                        val again = withTimeoutOrNull(DRAG_LOCK_MS) { awaitFirstDown(requireUnconsumed = false) }
+                        if (again != null) {
+                            maxPointers = 1
+                            continue@gesture
+                        }
+                    }
                     break
                 }
                 when {

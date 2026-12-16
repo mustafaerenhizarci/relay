@@ -21,7 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardHide
+import androidx.compose.material.icons.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.graphics.Color
+import dev.relay.app.ui.screen.ScreenView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,7 +59,7 @@ import kotlinx.coroutines.delay
 import dev.relay.proto.Button
 import dev.relay.proto.ButtonAction
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics(settings.haptics)
@@ -102,8 +110,42 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
 
     val surfaceAlpha by animateFloatAsState(if (pressed) 1f else 0.0f, label = "press")
 
+    var showScreen by rememberSaveable { mutableStateOf(false) }
+
     Column(modifier.fillMaxSize()) {
-        Box(
+        SingleChoiceSegmentedButtonRow(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        ) {
+            listOf(false to "Touchpad", true to "Screen").forEachIndexed { i, (screen, label) ->
+                SegmentedButton(
+                    selected = showScreen == screen,
+                    onClick = { if (showScreen != screen) haptics.tick(); showScreen = screen },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    icon = {
+                        Icon(
+                            if (screen) Icons.Rounded.ScreenShare else Icons.Rounded.TouchApp,
+                            null,
+                            Modifier.size(SegmentedButtonDefaults.IconSize),
+                        )
+                    },
+                ) { Text(label) }
+            }
+        }
+        if (showScreen) {
+            ScreenView(
+                client,
+                os,
+                haptics,
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color.Black),
+            )
+        } else Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -139,7 +181,7 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
                 Column(Modifier.alpha(hintAlpha), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Touchpad", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nDouble-tap and hold to drag\nThree-finger swipe for windows and desktops",
+                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nHold still, then move to drag\nThree-finger swipe for windows and desktops",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

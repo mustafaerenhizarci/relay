@@ -180,6 +180,20 @@ pub struct InstalledApp {
     pub name: String,
 }
 
+/// One captured screen image, BGRA, tightly packed (width * 4 bytes a row).
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// A running screen capture; dropping it stops the capture.
+pub trait Capture {
+    /// The next new frame, waiting up to `timeout`; None if the screen
+    /// didn't change.
+    fn next_frame(&mut self, timeout: std::time::Duration) -> Option<Frame>;
+}
+
 /// Icon edge length in pixels for [`Platform::app_icon`].
 pub const ICON_SIZE: u32 = 96;
 
@@ -214,6 +228,20 @@ pub trait Platform: Send + Sync {
     fn installed_apps(&self) -> Vec<InstalledApp>;
     fn installed_icon(&self, id: &str) -> Option<Vec<u8>>;
     fn launch(&self, id: &str) -> Result<(), String>;
+    /// Screens with their full bounds in global pointer coordinates.
+    fn screens(&self) -> Vec<DisplayInfo>;
+    /// Whether screen capture is allowed (macOS Screen Recording).
+    fn has_screen_permission(&self) -> bool;
+    fn request_screen_permission(&self);
+    /// Captures a screen scaled to at most `max_width`, at most `fps` a second.
+    fn start_capture(
+        &self,
+        display_id: &str,
+        max_width: u32,
+        fps: u32,
+    ) -> Result<Box<dyn Capture>, String>;
+    /// Moves the pointer to global coordinates (dragging if a button is held).
+    fn pointer_to(&self, x: f64, y: f64);
 }
 
 pub fn platform() -> Arc<dyn Platform> {

@@ -80,9 +80,19 @@ impl Input {
     }
 
     pub fn move_pointer(&self, dx: f64, dy: f64) {
-        let Some(src) = source() else { return };
         let cur = cursor();
-        let target = clamp(CGPoint::new(cur.x + dx, cur.y + dy));
+        self.post_move(clamp(CGPoint::new(cur.x + dx, cur.y + dy)), dx, dy);
+    }
+
+    /// Absolute move in global display coordinates (points).
+    pub fn move_to(&self, x: f64, y: f64) {
+        let cur = cursor();
+        let target = clamp(CGPoint::new(x, y));
+        self.post_move(target, target.x - cur.x, target.y - cur.y);
+    }
+
+    fn post_move(&self, target: CGPoint, dx: f64, dy: f64) {
+        let Some(src) = source() else { return };
         let st = self.state.lock();
         let (ty, btn) = if st.left {
             (CGEventType::LeftMouseDragged, CGMouseButton::Left)
