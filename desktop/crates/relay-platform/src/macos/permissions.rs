@@ -13,6 +13,27 @@ unsafe extern "C" {
     static kAXTrustedCheckOptionPrompt: CFStringRef;
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+/// Screen Recording permission (needed to show the screen on the phone).
+pub fn can_capture_screen() -> bool {
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
+/// Asks once with the system prompt, then opens the Screen Recording pane.
+pub fn request_screen_capture() {
+    if unsafe { CGRequestScreenCaptureAccess() } {
+        return;
+    }
+    let _ = std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        .spawn();
+}
+
 pub fn is_trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }

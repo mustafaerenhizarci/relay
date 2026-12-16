@@ -1,7 +1,7 @@
 //! Developer probe: connects like the phone does (TLS with a pinned
 //! fingerprint), sends Hello, then either pairs (`--code`) or tries to auth
 //! with the given token. Usage:
-//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>] [--apps] [--stats] [--installed]
+//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>] [--apps] [--stats] [--installed] [--screen]
 
 use relay_core::frame::{read_frame, write_frame};
 use relay_core::proto::v1::{
@@ -133,6 +133,62 @@ async fn main() -> anyhow::Result<()> {
             ),
         )
         .await?;
+    }
+    if args.iter().any(|a| a == "--screen") {
+        use relay_core::proto::v1::{ScreenAck, WatchScreen, server_message::Payload as S};
+        write_frame(
+            &mut tls,
+            &send(
+                7,
+                C::WatchScreen(WatchScreen {
+                    enabled: true,
+                    display_id: String::new(),
+                    max_width: 1280,
+                    max_fps: 10,
+                }),
+            ),
+        )
+        .await?;
+        let start = std::time::Instant::now();
+        let (mut frames, mut bytes) = (0usize, 0usize);
+        while start.elapsed() < std::time::Duration::from_secs(5) {
+            let m: ServerMessage = read_frame(&mut tls).await?;
+            match m.payload {
+                Some(S::ScreenState(st)) => println!(
+                    "<- screen state permission={} error={:?} display={} displays={}",
+                    st.permission,
+                    st.error,
+                    st.display_id,
+                    st.displays.len()
+                ),
+                Some(S::ScreenFrame(f)) => {
+                    frames += 1;
+                    bytes += f.jpeg.len();
+                    if frames <= 3 {
+                        println!(
+                            "<- frame #{} {}x{} {} KB at {:?}",
+                            f.seq,
+                            f.width,
+                            f.height,
+                            f.jpeg.len() / 1024,
+                            start.elapsed()
+                        );
+                    }
+                    write_frame(
+                        &mut tls,
+                        &send(100 + f.seq, C::ScreenAck(ScreenAck { seq: f.seq })),
+                    )
+                    .await?;
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "screen: {frames} frames, avg {} KB, {} KB/s",
+            bytes / frames.max(1) / 1024,
+            bytes / 5 / 1024
+        );
+        return Ok(());
     }
     let extra = args.iter().any(|a| a == "--stats" || a == "--installed");
     if args.iter().any(|a| a == "--stats") {

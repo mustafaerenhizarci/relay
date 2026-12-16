@@ -6,6 +6,7 @@ mod autostart;
 mod discovery;
 #[cfg(target_os = "macos")]
 mod macos;
+mod screen;
 mod server;
 mod stats;
 mod tray;

@@ -210,6 +210,17 @@ pub fn displays() -> Vec<DisplayInfo> {
         .collect()
 }
 
+/// Pixels per point of a display (2 on Retina).
+pub(crate) fn backing_scale(id: u32) -> f64 {
+    let d = CGDisplay::new(id);
+    let points = d.bounds().size.width;
+    let pixels = d
+        .display_mode()
+        .map(|m| m.pixel_width() as f64)
+        .unwrap_or(points);
+    if points > 0.0 { pixels / points } else { 1.0 }
+}
+
 fn regular_apps() -> Vec<Retained<NSRunningApplication>> {
     let workspace = NSWorkspace::sharedWorkspace();
     workspace

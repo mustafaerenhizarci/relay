@@ -33,6 +33,10 @@ import dev.relay.proto.TextInput
 import dev.relay.proto.VolumeSet
 import dev.relay.proto.VolumeStep
 import dev.relay.proto.WatchApps
+import dev.relay.proto.ScreenFrame
+import dev.relay.proto.PointerTo
+import dev.relay.proto.ScreenAck
+import dev.relay.proto.WatchScreen
 import dev.relay.proto.LaunchApp
 import dev.relay.proto.ListInstalled
 import dev.relay.proto.PowerCommand
@@ -105,6 +109,17 @@ data class ProcessUsage(val name: String, val cpuPercent: Float, val memoryBytes
 /** Details that don't change, sent once per watch. */
 data class SystemInfo(val osName: String, val cpuName: String, val cores: Int)
 
+/** The live screen view's status, from the computer. */
+data class ScreenStatus(
+    val permission: Boolean,
+    val error: String,
+    val displays: List<RemoteDisplay>,
+    val displayId: String,
+)
+
+/** One decoded screen frame. */
+class ScreenImage(val bitmap: Bitmap, val displayId: String, val seq: Int)
+
 /** An app installed on the computer that can be started. */
 data class InstalledApp(val id: String, val name: String)
 
@@ -164,6 +179,15 @@ class RelayClient(
 
     @Volatile private var watchingApps = false
     @Volatile private var watchingStats = false
+
+    private val _screenStatus = MutableStateFlow<ScreenStatus?>(null)
+    val screenStatus: StateFlow<ScreenStatus?> = _screenStatus.asStateFlow()
+    private val _screen = MutableStateFlow<ScreenImage?>(null)
+    val screen: StateFlow<ScreenImage?> = _screen.asStateFlow()
+    @Volatile private var screenRequest: WatchScreen? = null
+    /** Frames decode into these in turn, so the one on screen is never overwritten. */
+    private val frameBuffers = arrayOfNulls<Bitmap>(3)
+    private var nextBuffer = 0
 
     private var connectionJob: Job? = null
     private var outgoing = Channel<ClientMessage>(Channel.UNLIMITED)
@@ -357,6 +381,7 @@ class RelayClient(
             _state.value = ConnState.Connected(host)
             if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
             if (watchingStats) send { setWatchStats(WatchStats.newBuilder().setEnabled(true)) }
+            screenRequest?.let { r -> send { setWatchScreen(r) } }
 
             val writer = launch(Dispatchers.IO) {
                 for (m in outgoing) output.writeClientMessage(m)
@@ -442,6 +467,16 @@ class RelayClient(
                     top = st.topList.map { ProcessUsage(it.name, it.cpuPercent, it.memoryBytes) },
                 )
             }
+            m.hasScreenState() -> {
+                val st = m.screenState
+                _screenStatus.value = ScreenStatus(
+                    permission = st.permission,
+                    error = st.error,
+                    displays = st.displaysList.map { RemoteDisplay(it.id, it.name, it.primary, it.width, it.height) },
+                    displayId = st.displayId,
+                )
+            }
+            m.hasScreenFrame() -> onFrame(m.screenFrame)
             m.hasInstalled() -> onInstalled(m.installed.appsList.map { InstalledApp(it.id, it.name) })
             m.hasInstalledIcons() -> {
                 val fp = currentFingerprint() ?: return
@@ -512,6 +547,48 @@ class RelayClient(
         watchingStats = enabled
         if (!enabled) _stats.value = null
         send { setWatchStats(WatchStats.newBuilder().setEnabled(enabled)) }
+    }
+
+    /**
+     * Starts the live screen view of [displayId] (empty: the main screen),
+     * scaled to [maxWidth] pixels; null stops it.
+     */
+    fun watchScreen(displayId: String?, maxWidth: Int = 1600, fps: Int = 12) {
+        val request = displayId?.let {
+            WatchScreen.newBuilder().setEnabled(true).setDisplayId(it).setMaxWidth(maxWidth).setMaxFps(fps).build()
+        }
+        screenRequest = request
+        if (request == null) {
+            send { setWatchScreen(WatchScreen.newBuilder().setEnabled(false)) }
+            _screen.value = null
+            _screenStatus.value = null
+        } else {
+            send { setWatchScreen(request) }
+        }
+    }
+
+    /** Moves the pointer to a point of a screen, as fractions of its size. */
+    fun pointerTo(displayId: String, x: Float, y: Float) =
+        send { setPointerTo(PointerTo.newBuilder().setDisplayId(displayId).setX(x).setY(y)) }
+
+    private fun onFrame(f: ScreenFrame) {
+        if (screenRequest == null) return
+        val bytes = f.jpeg.toByteArray()
+        val reuse = frameBuffers[nextBuffer]?.takeIf { it.width == f.width && it.height == f.height }
+        val options = BitmapFactory.Options().apply {
+            inMutable = true
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inBitmap = reuse
+        }
+        val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+            ?: BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bitmap != null) {
+            frameBuffers[nextBuffer] = bitmap
+            nextBuffer = (nextBuffer + 1) % frameBuffers.size
+            _screen.value = ScreenImage(bitmap, f.displayId, f.seq)
+        }
+        // Ready for the next one: the computer waits for this.
+        send { setScreenAck(ScreenAck.newBuilder().setSeq(f.seq)) }
     }
 
     fun power(action: PowerAction) = send { setPower(PowerCommand.newBuilder().setAction(action)) }

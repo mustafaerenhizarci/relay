@@ -34,6 +34,7 @@ serde_json = { workspace = true }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk"] }
 starship-battery = "0.12.0"
 auto-launch = "0.6.1"
+jpeg-encoder = "0.7.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
