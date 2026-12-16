@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         app.discovery.start()
         // Back from the background: reconnect to the computer in use.
         app.client.resume()
+        app.updater.check()
     }
 
     override fun onStop() {

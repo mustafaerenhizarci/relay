@@ -53,6 +53,7 @@ import dev.relay.app.data.Host
 import dev.relay.app.data.HostOs
 import dev.relay.app.net.ConnState
 import dev.relay.app.net.DiscoveredHost
+import dev.relay.app.net.Updater
 import dev.relay.app.ui.components.Banner
 import dev.relay.app.ui.components.RelayMark
 import dev.relay.app.ui.components.SectionLabel
@@ -85,6 +86,8 @@ fun ComputersScreen(
     onRename: (Host, String?) -> Unit,
     onForget: (Host) -> Unit,
     onPairNew: () -> Unit,
+    update: Updater.State = Updater.State.Idle,
+    onUpdate: () -> Unit = {},
 ) {
     var renaming by remember { mutableStateOf<Host?>(null) }
     var forgetting by remember { mutableStateOf<Host?>(null) }
@@ -113,6 +116,17 @@ fun ComputersScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+            if (update is Updater.State.Ready) {
+                item {
+                    Banner(
+                        title = "Relay ${update.version} is ready",
+                        body = "Update this phone to the latest version. Your computers update themselves.",
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        action = { Button(onClick = onUpdate) { Text("Update") } },
+                    )
                 }
             }
             if (state is ConnState.Failed && state.message.isNotBlank()) {
