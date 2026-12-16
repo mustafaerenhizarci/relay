@@ -80,6 +80,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 fun RelayRoot(app: RelayApp) {
     val hosts by app.hosts.hosts.collectAsState()
     val state by app.client.state.collectAsState()
+    val update by app.updater.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val discovered by app.discovery.hosts.collectAsState()
     var pairing by rememberSaveable { mutableStateOf(false) }
     // A cold start shows the computer list; picking one opens the controls.
@@ -122,6 +124,8 @@ fun RelayRoot(app: RelayApp) {
             onRename = { host, name -> app.hosts.rename(host.fingerprint, name) },
             onForget = { app.client.forget(it.fingerprint) },
             onPairNew = { pairing = true },
+            update = update,
+            onUpdate = { app.updater.install(context) },
         )
         else -> {
             BackHandler { inControls = false }
