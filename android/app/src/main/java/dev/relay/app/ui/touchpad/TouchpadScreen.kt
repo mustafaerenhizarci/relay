@@ -139,7 +139,7 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
                 Column(Modifier.alpha(hintAlpha), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Touchpad", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click · Pinch to zoom\nDouble-tap and hold to drag\nThree-finger swipe for windows and desktops",
+                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nDouble-tap and hold to drag\nThree-finger swipe for windows and desktops",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -188,8 +188,6 @@ private fun runGesture(client: RelayClient, os: HostOs, gesture: Gesture): Strin
             Gesture.SWIPE_DOWN -> { client.shortcut('d', meta); "Show desktop" }
             Gesture.SWIPE_LEFT -> { client.key(Key.KEY_ARROW_RIGHT, meta or ctrl); "Next desktop" }
             Gesture.SWIPE_RIGHT -> { client.key(Key.KEY_ARROW_LEFT, meta or ctrl); "Previous desktop" }
-            Gesture.ZOOM_IN -> { client.shortcut('=', ctrl); "Zoom in" }
-            Gesture.ZOOM_OUT -> { client.shortcut('-', ctrl); "Zoom out" }
         }
     } else {
         when (gesture) {
@@ -197,8 +195,6 @@ private fun runGesture(client: RelayClient, os: HostOs, gesture: Gesture): Strin
             Gesture.SWIPE_DOWN -> { client.key(Key.KEY_ARROW_DOWN, ctrl); "App windows" }
             Gesture.SWIPE_LEFT -> { client.key(Key.KEY_ARROW_RIGHT, ctrl); "Next desktop" }
             Gesture.SWIPE_RIGHT -> { client.key(Key.KEY_ARROW_LEFT, ctrl); "Previous desktop" }
-            Gesture.ZOOM_IN -> { client.shortcut('=', meta); "Zoom in" }
-            Gesture.ZOOM_OUT -> { client.shortcut('-', meta); "Zoom out" }
         }
     }
 }
