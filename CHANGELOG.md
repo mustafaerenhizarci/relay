@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/mustafaerenhizarci/relay/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* **android:** drop pinch to zoom; two fingers always scroll ([5047ca5](https://github.com/mustafaerenhizarci/relay/commit/5047ca5e9e5b374aa5beff2c6787fb7d9de71f7a))
+* **android:** System tab, power buttons and All apps launcher ([5ea5b71](https://github.com/mustafaerenhizarci/relay/commit/5ea5b718e00aad46f457f386a0936f10e47fc990))
+* **desktop:** system stats, power controls, app launcher and start at login ([825afd8](https://github.com/mustafaerenhizarci/relay/commit/825afd8f5497095ee753d127377a1f6e842d7e4b))
+
+
+### Bug Fixes
+
+* **desktop:** list a re-paired phone once ([79cab99](https://github.com/mustafaerenhizarci/relay/commit/79cab9913bd44cab05f62ab22c7a6838067a9099))
+
 ## [0.4.0](https://github.com/mustafaerenhizarci/relay/compare/v0.3.0...v0.4.0) (2026-12-16)
 
 
