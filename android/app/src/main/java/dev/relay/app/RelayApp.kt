@@ -24,7 +24,7 @@ class RelayApp : Application() {
         hosts = HostStore(this)
         settings = Settings(this)
         discovery = Discovery(this)
-        client = RelayClient(hosts, discovery)
+        client = RelayClient(hosts, discovery, java.io.File(filesDir, "icons"))
         updater = Updater(this)
     }
 }

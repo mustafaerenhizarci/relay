@@ -29,6 +29,8 @@ import dev.relay.app.ui.home.ComputersScreen
 import dev.relay.app.ui.home.OsBadge
 import dev.relay.app.ui.home.presenceOf
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Speed
+import dev.relay.app.ui.system.SystemScreen
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -73,6 +75,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     TOUCHPAD("Touchpad", Icons.Rounded.TouchApp),
     APPS("Apps", Icons.Rounded.GridView),
     MEDIA("Media", Icons.Rounded.PlayCircle),
+    SYSTEM("System", Icons.Rounded.Speed),
     MORE("More", Icons.Rounded.MoreHoriz),
 }
 
@@ -202,6 +205,7 @@ private fun MainScreen(
                     Tab.TOUCHPAD -> TouchpadScreen(app.client, settings, shown.os)
                     Tab.APPS -> AppsScreen(app.client, shown.os, settings.haptics)
                     Tab.MEDIA -> MediaScreen(app.client, volume, settings.haptics)
+                    Tab.SYSTEM -> SystemScreen(app.client, shown.os, settings.haptics)
                     Tab.MORE -> MoreScreen(
                         hosts = hosts,
                         currentFingerprint = current?.fingerprint,
