@@ -185,7 +185,7 @@ fn set_status(state: &Shared, status: Option<String>) {
 // ----------------------------------------------------------------- install
 
 /// Only installed builds update themselves (not `cargo run`).
-fn installable() -> bool {
+pub fn installable() -> bool {
     install_target().is_some()
 }
 

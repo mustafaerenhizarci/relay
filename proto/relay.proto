@@ -38,6 +38,10 @@ message ClientMessage {
     ClipboardGet clipboard_get = 24;
     ClipboardSet clipboard_set = 25;
     MediaKey media = 26;
+    WatchStats watch_stats = 27;
+    PowerCommand power = 28;
+    ListInstalled list_installed = 29;
+    LaunchApp launch_app = 30;
   }
 }
 
@@ -191,6 +195,35 @@ message MediaKey {
   MediaAction action = 1;
 }
 
+// Starts or stops SystemStats updates (every 3 s, only while watched).
+message WatchStats {
+  bool enabled = 1;
+}
+
+enum PowerAction {
+  POWER_SLEEP = 0;
+  POWER_LOCK = 1;
+  POWER_DISPLAY_OFF = 2;
+  POWER_RESTART = 3;
+  POWER_SHUT_DOWN = 4;
+  POWER_SIGN_OUT = 5;
+}
+
+message PowerCommand {
+  PowerAction action = 1;
+}
+
+// Asks for the apps installed on the computer. Icons follow for every app
+// not in have_icons (ids whose icon the phone has cached).
+message ListInstalled {
+  bool icons = 1;
+  repeated string have_icons = 2;
+}
+
+message LaunchApp {
+  string id = 1;
+}
+
 // ---------- PC -> Phone ----------
 
 message ServerMessage {
@@ -205,6 +238,9 @@ message ServerMessage {
     AgentState agent = 16;
     AppList apps = 17;
     Clipboard clipboard = 18;
+    SystemStats stats = 19;
+    InstalledApps installed = 20;
+    InstalledIcons installed_icons = 21;
   }
 }
 
@@ -277,6 +313,43 @@ message AppList {
 
 message Clipboard {
   string text = 1;
+}
+
+message ProcessUsage {
+  string name = 1;
+  float cpu_percent = 2;   // of one core
+  uint64 memory_bytes = 3;
+}
+
+message SystemStats {
+  // Static details: only in the first message after WatchStats.
+  string os_name = 1;      // "macOS 26.2"
+  string cpu_name = 2;
+  uint32 cpu_cores = 3;
+  // Live values.
+  float cpu_percent = 4;   // whole machine, 0..100
+  uint64 memory_used = 5;
+  uint64 memory_total = 6;
+  uint64 disk_used = 7;    // system disk
+  uint64 disk_total = 8;
+  uint64 uptime_secs = 9;
+  int32 battery_percent = 10;  // -1 if there is no battery
+  bool charging = 11;
+  repeated ProcessUsage top = 12;  // busiest processes by CPU, at most 5
+}
+
+message InstalledApp {
+  string id = 1;     // opaque; pass back in LaunchApp
+  string name = 2;
+}
+
+message InstalledApps {
+  repeated InstalledApp apps = 1;
+}
+
+// Icons follow InstalledApps in batches (PNG, 96 px).
+message InstalledIcons {
+  map<string, bytes> icons = 1;
 }
 
 message Error {

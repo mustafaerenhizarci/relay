@@ -1,7 +1,7 @@
 //! Developer probe: connects like the phone does (TLS with a pinned
 //! fingerprint), sends Hello, then either pairs (`--code`) or tries to auth
 //! with the given token. Usage:
-//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>] [--apps]
+//!   cargo run --example probe -- <host:port> <fingerprint> [--code <code>] [--apps] [--stats] [--installed]
 
 use relay_core::frame::{read_frame, write_frame};
 use relay_core::proto::v1::{
@@ -134,8 +134,60 @@ async fn main() -> anyhow::Result<()> {
         )
         .await?;
     }
-    for _ in 0..4 {
+    let extra = args.iter().any(|a| a == "--stats" || a == "--installed");
+    if args.iter().any(|a| a == "--stats") {
+        write_frame(
+            &mut tls,
+            &send(
+                5,
+                C::WatchStats(relay_core::proto::v1::WatchStats { enabled: true }),
+            ),
+        )
+        .await?;
+    }
+    if args.iter().any(|a| a == "--installed") {
+        write_frame(
+            &mut tls,
+            &send(
+                6,
+                C::ListInstalled(relay_core::proto::v1::ListInstalled {
+                    icons: true,
+                    have_icons: vec![],
+                }),
+            ),
+        )
+        .await?;
+    }
+    for _ in 0..(if extra { 14 } else { 4 }) {
         match read_frame::<_, ServerMessage>(&mut tls).await {
+            Ok(ServerMessage {
+                payload: Some(relay_core::proto::v1::server_message::Payload::Installed(l)),
+                ..
+            }) => {
+                println!(
+                    "<- installed {} apps, first: {:?}",
+                    l.apps.len(),
+                    l.apps.iter().take(5).map(|a| &a.name).collect::<Vec<_>>()
+                );
+            }
+            Ok(ServerMessage {
+                payload: Some(relay_core::proto::v1::server_message::Payload::InstalledIcons(i)),
+                ..
+            }) => {
+                let bytes: usize = i.icons.values().map(|v| v.len()).sum();
+                println!(
+                    "<- icons batch: {} icons, {} KB",
+                    i.icons.len(),
+                    bytes / 1024
+                );
+            }
+            Ok(ServerMessage {
+                payload: Some(relay_core::proto::v1::server_message::Payload::Stats(st)),
+                ..
+            }) => {
+                use prost::Message;
+                println!("<- stats ({} bytes) {st:?}", st.encoded_len());
+            }
             Ok(ServerMessage {
                 payload: Some(relay_core::proto::v1::server_message::Payload::Apps(list)),
                 ..

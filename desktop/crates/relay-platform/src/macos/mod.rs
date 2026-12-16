@@ -2,12 +2,14 @@ mod apps;
 mod audio;
 mod input;
 mod keys;
+mod launcher;
 mod media;
 mod permissions;
+mod power;
 
 use crate::{
-    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, KeyTarget, MediaAction, Modifiers,
-    Platform,
+    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, InstalledApp, KeyTarget,
+    MediaAction, Modifiers, Platform, PowerAction,
 };
 
 pub struct MacPlatform {
@@ -70,5 +72,25 @@ impl Platform for MacPlatform {
     }
     fn media(&self, action: MediaAction) {
         media::press(action);
+    }
+    fn power(&self, action: PowerAction) -> Result<(), String> {
+        if action == PowerAction::Lock {
+            // The system shortcut for "Lock Screen".
+            self.input.key(
+                KeyTarget::Char('q'),
+                Modifiers(Modifiers::CTRL | Modifiers::META),
+            );
+            return Ok(());
+        }
+        power::power(action)
+    }
+    fn installed_apps(&self) -> Vec<InstalledApp> {
+        launcher::installed()
+    }
+    fn installed_icon(&self, id: &str) -> Option<Vec<u8>> {
+        launcher::icon(id)
+    }
+    fn launch(&self, id: &str) -> Result<(), String> {
+        launcher::launch(id)
     }
 }

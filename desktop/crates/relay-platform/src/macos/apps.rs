@@ -11,7 +11,7 @@ use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBitmapImageFileType,
-    NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace, NSGraphicsContext,
+    NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace, NSGraphicsContext, NSImage,
     NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
@@ -261,7 +261,11 @@ pub fn list() -> Vec<AppInfo> {
 
 pub fn icon(id: &str) -> Option<Vec<u8>> {
     let app = find(id)?;
-    let image = app.icon()?;
+    render_png(&*app.icon()?)
+}
+
+/// Draws an image into an [`ICON_SIZE`]² PNG.
+pub(crate) fn render_png(image: &NSImage) -> Option<Vec<u8>> {
     let size = ICON_SIZE as isize;
     unsafe {
         let rep = NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(

@@ -2,10 +2,12 @@ mod apps;
 mod audio;
 mod input;
 mod keys;
+mod launcher;
+mod power;
 
 use crate::{
-    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, KeyTarget, MediaAction, Modifiers,
-    Platform,
+    AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, InstalledApp, KeyTarget,
+    MediaAction, Modifiers, Platform, PowerAction,
 };
 
 pub struct WinPlatform {
@@ -63,5 +65,17 @@ impl Platform for WinPlatform {
     }
     fn media(&self, action: MediaAction) {
         apps::media(action);
+    }
+    fn power(&self, action: PowerAction) -> Result<(), String> {
+        power::power(action)
+    }
+    fn installed_apps(&self) -> Vec<InstalledApp> {
+        launcher::installed()
+    }
+    fn installed_icon(&self, id: &str) -> Option<Vec<u8>> {
+        launcher::icon(id)
+    }
+    fn launch(&self, id: &str) -> Result<(), String> {
+        launcher::launch(id)
     }
 }
