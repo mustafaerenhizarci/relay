@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/mustafaerenhizarci/relay/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **android:** full screen and precise pointer mode for the screen view ([d4376ce](https://github.com/mustafaerenhizarci/relay/commit/d4376cec20e70c26d786167dc1c5e64e4ff1698c))
+
+
+### Bug Fixes
+
+* reliable taps and double clicks ([3ac3de9](https://github.com/mustafaerenhizarci/relay/commit/3ac3de9f83eb983e1d8c4c233df1f691efa94326))
+* **windows:** show the app icon in the taskbar and Explorer ([019e79a](https://github.com/mustafaerenhizarci/relay/commit/019e79a1fc5ff0fb504e5c7dbbde44b8312ae9a1))
+
 ## [0.6.0](https://github.com/mustafaerenhizarci/relay/compare/v0.5.0...v0.6.0) (2026-12-16)
 
 
