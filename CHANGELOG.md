@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/mustafaerenhizarci/relay/compare/v0.7.1...v0.7.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* dragging windows, stuck buttons and missed taps ([52d38d5](https://github.com/mustafaerenhizarci/relay/commit/52d38d5f53d8ad3480df5527a08cd009158cf43e))
+
 ## [0.7.1](https://github.com/mustafaerenhizarci/relay/compare/v0.7.0...v0.7.1) (2026-12-17)
 
 
