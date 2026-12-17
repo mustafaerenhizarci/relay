@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/mustafaerenhizarci/relay/compare/v0.7.0...v0.7.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* make the touchpad behave like a MacBook trackpad ([865678c](https://github.com/mustafaerenhizarci/relay/commit/865678c92edab6a18bfa58ab81b45d0d7fa928c7))
+
 ## [0.7.0](https://github.com/mustafaerenhizarci/relay/compare/v0.6.0...v0.7.0) (2026-12-17)
 
 
