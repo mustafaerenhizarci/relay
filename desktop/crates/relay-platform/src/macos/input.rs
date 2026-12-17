@@ -10,6 +10,7 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::CGPoint;
 use parking_lot::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct State {
@@ -17,6 +18,25 @@ struct State {
     left: bool,
     right: bool,
     middle: bool,
+    /// The last button press, to count double and triple clicks.
+    last_press: Option<Press>,
+}
+
+#[derive(Clone, Copy)]
+struct Press {
+    button: Button,
+    at: Instant,
+    pos: CGPoint,
+    count: i64,
+}
+
+/// Presses this close in place (points) can form a double click.
+const DOUBLE_CLICK_DISTANCE: f64 = 10.0;
+
+/// The user's double-click speed from System Settings.
+fn double_click_interval() -> Duration {
+    let secs = objc2_app_kit::NSEvent::doubleClickInterval();
+    Duration::from_secs_f64(if secs > 0.0 { secs.min(2.0) } else { 0.5 })
 }
 
 pub struct Input {
@@ -111,7 +131,10 @@ impl Input {
         }
     }
 
-    fn post_button(&self, button: Button, down: bool, click_state: i64) {
+    /// Posts a press or release. macOS only sees a double click when the
+    /// second press says so (its click state), so we count presses like the
+    /// system does: same button, same spot, within the double-click speed.
+    fn post_button(&self, button: Button, down: bool) {
         let Some(src) = source() else { return };
         let (ty, btn) = match (button, down) {
             (Button::Left, true) => (CGEventType::LeftMouseDown, CGMouseButton::Left),
@@ -121,15 +144,41 @@ impl Input {
             (Button::Middle, true) => (CGEventType::OtherMouseDown, CGMouseButton::Center),
             (Button::Middle, false) => (CGEventType::OtherMouseUp, CGMouseButton::Center),
         };
-        {
+        let pos = cursor();
+        let click_state = {
             let mut st = self.state.lock();
             match button {
                 Button::Left => st.left = down,
                 Button::Right => st.right = down,
                 Button::Middle => st.middle = down,
             }
-        }
-        if let Ok(e) = CGEvent::new_mouse_event(src, ty, cursor(), btn) {
+            if down {
+                let now = Instant::now();
+                let count = match st.last_press {
+                    Some(p)
+                        if p.button == button
+                            && now.duration_since(p.at) <= double_click_interval()
+                            && (p.pos.x - pos.x).hypot(p.pos.y - pos.y)
+                                <= DOUBLE_CLICK_DISTANCE =>
+                    {
+                        p.count + 1
+                    }
+                    _ => 1,
+                };
+                st.last_press = Some(Press {
+                    button,
+                    at: now,
+                    pos,
+                    count,
+                });
+                count
+            } else {
+                st.last_press
+                    .filter(|p| p.button == button)
+                    .map_or(1, |p| p.count)
+            }
+        };
+        if let Ok(e) = CGEvent::new_mouse_event(src, ty, pos, btn) {
             e.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, click_state);
             e.post(CGEventTapLocation::HID);
         }
@@ -137,17 +186,19 @@ impl Input {
 
     pub fn button(&self, button: Button, action: ButtonAction) {
         match action {
-            ButtonAction::Down => self.post_button(button, true, 1),
-            ButtonAction::Up => self.post_button(button, false, 1),
+            ButtonAction::Down => self.post_button(button, true),
+            ButtonAction::Up => self.post_button(button, false),
             ButtonAction::Click => {
-                self.post_button(button, true, 1);
-                self.post_button(button, false, 1);
+                self.post_button(button, true);
+                self.post_button(button, false);
             }
             ButtonAction::DoubleClick => {
-                self.post_button(button, true, 1);
-                self.post_button(button, false, 1);
-                self.post_button(button, true, 2);
-                self.post_button(button, false, 2);
+                // A fresh pair, not chained onto an earlier click.
+                self.state.lock().last_press = None;
+                for _ in 0..2 {
+                    self.post_button(button, true);
+                    self.post_button(button, false);
+                }
             }
         }
     }

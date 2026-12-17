@@ -22,7 +22,10 @@ private const val ACCELERATION = 0.04f
 private const val MAX_ACCEL = 4f
 /** Scroll pixels per dp of two-finger travel. */
 private const val SCROLL_GAIN = 2.2f
-private const val TAP_MAX_MS = 200L
+/** Longest multi-finger tap (one-finger taps last until the hold starts a drag). */
+private const val TAP_MAX_MS = 300L
+/** A finger may wobble this much (dp) and still count as a tap. */
+private const val TAP_SLOP_DP = 10f
 /** Holding one finger still this long starts a drag. */
 private const val HOLD_TO_DRAG_MS = 450L
 /** While dragging, lifting the finger and putting it back within this keeps dragging. */
@@ -55,14 +58,16 @@ interface TouchpadActions {
  */
 fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions): Modifier =
     pointerInput(settings) {
-        val slop = viewConfiguration.touchSlop
+        val slop = max(viewConfiguration.touchSlop, TAP_SLOP_DP.dp.toPx())
         var lastTapUp = 0L
         var lastTapPos = Offset.Zero
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            var dragging = down.uptimeMillis - lastTapUp < DOUBLE_TAP_MS &&
+            // Right after a tap: moving drags, lifting is another click (the
+            // computer turns quick clicks into a double click).
+            val afterTap = down.uptimeMillis - lastTapUp < DOUBLE_TAP_MS &&
                 (down.position - lastTapPos).getDistance() < 48.dp.toPx()
-            if (dragging) actions.dragStart()
+            var dragging = false
 
             var maxPointers = 1
             var travel = 0f
@@ -70,6 +75,7 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
             var scrollSinceDetent = 0f
             var swipe = Offset.Zero
             var swiped = false
+            var held = Offset.Zero
             gesture@ while (true) {
                 // One finger resting still: once it's held long enough, drag.
                 val waitingForHold = !dragging && maxPointers == 1 && travel < slop
@@ -102,10 +108,18 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
                     pressed.size == 1 && (maxPointers == 1 || dragging) -> {
                         val d = pressed[0].positionChange()
                         travel += d.getDistance()
-                        if (d != Offset.Zero) {
+                        if (afterTap && !dragging && travel >= slop) {
+                            dragging = true
+                            actions.dragStart()
+                        }
+                        // Hold back a tap's small wobble (so clicks land where
+                        // the pointer is), then catch up once it's a real move.
+                        held += d
+                        if (held != Offset.Zero && (travel >= slop || dragging)) {
                             val speed = d.getDistance() / density
                             val gain = BASE_GAIN * settings.pointerSpeed * min(MAX_ACCEL, 1f + ACCELERATION * speed)
-                            actions.move(d.x / density * gain, d.y / density * gain)
+                            actions.move(held.x / density * gain, held.y / density * gain)
+                            held = Offset.Zero
                         }
                     }
                     pressed.size == 2 && maxPointers == 2 -> {
@@ -146,7 +160,8 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
                 lastTapUp = 0L
                 return@awaitEachGesture
             }
-            val isTap = travel < slop && upTime - down.uptimeMillis < TAP_MAX_MS
+            val duration = upTime - down.uptimeMillis
+            val isTap = travel < slop && duration < if (maxPointers == 1) HOLD_TO_DRAG_MS else TAP_MAX_MS
             if (isTap) {
                 when (maxPointers) {
                     1 -> {
