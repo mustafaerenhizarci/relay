@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/relay-core", "crates/relay-platform", "crates/relay-agent"]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/mustafaerenhizarci/relay"
