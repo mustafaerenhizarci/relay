@@ -18,6 +18,8 @@ struct State {
     left: bool,
     right: bool,
     middle: bool,
+    /// Scroll fractions not sent yet (events carry whole pixels).
+    scroll_rest: (f64, f64),
     /// The last button press, to count double and triple clicks.
     last_press: Option<Press>,
 }
@@ -205,14 +207,21 @@ impl Input {
 
     pub fn scroll(&self, dx: f64, dy: f64) {
         let Some(src) = source() else { return };
-        if let Ok(e) = CGEvent::new_scroll_event(
-            src,
-            ScrollEventUnit::PIXEL,
-            2,
-            dy.round() as i32,
-            dx.round() as i32,
-            0,
-        ) {
+        // Keep the fractions, so slow scrolls and inertia tails aren't lost.
+        let (x, y) = {
+            let mut st = self.state.lock();
+            let x = st.scroll_rest.0 + dx;
+            let y = st.scroll_rest.1 + dy;
+            let (ix, iy) = (x.trunc(), y.trunc());
+            st.scroll_rest = (x - ix, y - iy);
+            (ix as i32, iy as i32)
+        };
+        if x == 0 && y == 0 {
+            return;
+        }
+        if let Ok(e) = CGEvent::new_scroll_event(src, ScrollEventUnit::PIXEL, 2, y, x, 0) {
+            // Smooth, trackpad-style scrolling rather than wheel notches.
+            e.set_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS, 1);
             e.post(CGEventTapLocation::HID);
         }
     }
