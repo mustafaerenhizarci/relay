@@ -94,7 +94,7 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
             }
             override fun dragStart() {
                 haptics.heavy()
-                client.button(Button.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DOWN)
+                client.button(Button.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DRAG_DOWN)
             }
             override fun dragEnd() {
                 haptics.tick()

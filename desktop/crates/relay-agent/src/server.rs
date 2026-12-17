@@ -246,6 +246,8 @@ impl Server {
             st.connected_token = None;
             drop(st);
             *self.udp.lock() = None;
+            // Don't leave a button held if the phone went away mid-drag.
+            self.platform.release_buttons();
             app_state::notify_ui();
         }
         tracing::info!("{device_name:?} disconnected");
@@ -791,6 +793,7 @@ fn action(a: pb::ButtonAction) -> ButtonAction {
         pb::ButtonAction::Down => ButtonAction::Down,
         pb::ButtonAction::Up => ButtonAction::Up,
         pb::ButtonAction::DoubleClick => ButtonAction::DoubleClick,
+        pb::ButtonAction::DragDown => ButtonAction::DragDown,
     }
 }
 

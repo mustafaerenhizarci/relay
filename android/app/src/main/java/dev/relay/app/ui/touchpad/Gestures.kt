@@ -25,8 +25,10 @@ import kotlin.math.pow
 private const val BASE_GAIN = 1.6f
 /** Scroll pixels per dp of two-finger travel. */
 private const val SCROLL_GAIN = 2.2f
-/** Longest tap. */
-private const val TAP_MAX_MS = 300L
+/** Longest one-finger tap (resting longer does nothing, like a trackpad). */
+private const val TAP_MAX_MS = 400L
+/** Longest two- or three-finger tap. */
+private const val MULTI_TAP_MAX_MS = 300L
 /** A finger may wobble this much (dp) and still count as a tap. */
 private const val TAP_SLOP_DP = 10f
 /** After a tap, touching again within this (and moving) drags. */
@@ -85,7 +87,9 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
         coroutineScope {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                // Touching the pad stops inertial scrolling, like a trackpad.
+                // Touching the pad stops inertial scrolling, like a trackpad;
+                // that touch is not a click.
+                val stoppedFling = fling?.isActive == true
                 fling?.cancel()
                 // Right after a tap, moving drags; lifting is another click
                 // (the computer turns quick clicks into a double click).
@@ -211,7 +215,8 @@ fun Modifier.touchpadGestures(settings: TouchSettings, actions: TouchpadActions)
                     }
                     return@awaitEachGesture
                 }
-                val isTap = travel < tapSlop && upTime - down.uptimeMillis < TAP_MAX_MS
+                val tapLimit = if (maxPointers == 1) TAP_MAX_MS else MULTI_TAP_MAX_MS
+                val isTap = !stoppedFling && travel < tapSlop && upTime - down.uptimeMillis < tapLimit
                 if (isTap) {
                     when (maxPointers) {
                         1 -> {

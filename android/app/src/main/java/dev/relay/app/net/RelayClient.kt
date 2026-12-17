@@ -378,6 +378,7 @@ class RelayClient(
             // Installed apps reload per connection; their icons come from the disk cache.
             _installed.value = null
             _installedIcons.value = emptyMap()
+            buttonsHeld.set(0) // the computer released everything when we left
             _state.value = ConnState.Connected(host)
             if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
             if (watchingStats) send { setWatchStats(WatchStats.newBuilder().setEnabled(true)) }
@@ -493,15 +494,30 @@ class RelayClient(
     // ---- Commands (safe to call from the UI thread) ----
 
     fun move(dx: Float, dy: Float) {
-        pointer?.move(dx, dy) ?: send { setMove(PointerMove.newBuilder().setDx(dx).setDy(dy)) }
+        // While a button is held (a drag), moves go with the button events
+        // on the control channel, so the press and release land in order.
+        val udp = pointer.takeIf { buttonsHeld.get() == 0 }
+        udp?.move(dx, dy) ?: send { setMove(PointerMove.newBuilder().setDx(dx).setDy(dy)) }
     }
 
     fun scroll(dx: Float, dy: Float) {
         pointer?.scroll(dx, dy) ?: send { setScroll(Scroll.newBuilder().setDx(dx).setDy(dy)) }
     }
 
-    fun button(button: Button, action: ButtonAction) =
+    /** Buttons pressed and not released yet (drags). */
+    private val buttonsHeld = AtomicInteger(0)
+
+    fun button(button: Button, action: ButtonAction) {
+        // Movement still waiting for the fast channel goes first, on the
+        // control channel, so the click lands where the pointer ended up.
+        pointer?.takePending()?.forEach(::sendPointerOverTcp)
+        when (action) {
+            ButtonAction.BUTTON_ACTION_DOWN, ButtonAction.BUTTON_ACTION_DRAG_DOWN -> buttonsHeld.incrementAndGet()
+            ButtonAction.BUTTON_ACTION_UP -> buttonsHeld.updateAndGet { (it - 1).coerceAtLeast(0) }
+            else -> {}
+        }
         send { setButton(PointerButton.newBuilder().setButton(button).setAction(action)) }
+    }
 
     fun text(text: String) {
         if (text.isNotEmpty()) send { setText(TextInput.newBuilder().setText(text)) }

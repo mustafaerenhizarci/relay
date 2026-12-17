@@ -72,6 +72,22 @@ class PointerChannel(
 
     private var probePending = false
 
+    /**
+     * Takes the movement not sent yet, so the caller can send it on the
+     * control channel ahead of a button press (keeping the order).
+     */
+    fun takePending(): List<PointerPacket> = synchronized(lock) {
+        buildList {
+            if (moveX != 0f || moveY != 0f) {
+                add(PointerPacket.newBuilder().setMove(PointerMove.newBuilder().setDx(moveX).setDy(moveY)).build())
+            }
+            if (scrollX != 0f || scrollY != 0f) {
+                add(PointerPacket.newBuilder().setScroll(Scroll.newBuilder().setDx(scrollX).setDy(scrollY)).build())
+            }
+            moveX = 0f; moveY = 0f; scrollX = 0f; scrollY = 0f
+        }
+    }
+
     private suspend fun sendLoop() {
         while (scope.isActive) {
             wake.receive()

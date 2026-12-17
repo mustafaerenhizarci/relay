@@ -189,6 +189,10 @@ impl Input {
     pub fn button(&self, button: Button, action: ButtonAction) {
         match action {
             ButtonAction::Down => self.post_button(button, true),
+            ButtonAction::DragDown => {
+                self.state.lock().last_press = None;
+                self.post_button(button, true);
+            }
             ButtonAction::Up => self.post_button(button, false),
             ButtonAction::Click => {
                 self.post_button(button, true);
@@ -201,6 +205,22 @@ impl Input {
                     self.post_button(button, true);
                     self.post_button(button, false);
                 }
+            }
+        }
+    }
+
+    pub fn release_buttons(&self) {
+        let held = {
+            let st = self.state.lock();
+            [
+                (Button::Left, st.left),
+                (Button::Right, st.right),
+                (Button::Middle, st.middle),
+            ]
+        };
+        for (button, down) in held {
+            if down {
+                self.post_button(button, false);
             }
         }
     }
