@@ -20,6 +20,9 @@ pub enum ButtonAction {
     Down,
     Up,
     DoubleClick,
+    /// A press that starts a drag: never counted as part of a double click
+    /// (a double click on a title bar would zoom the window instead).
+    DragDown,
 }
 
 /// Mirrors `relay.v1.Key`.
@@ -201,6 +204,8 @@ pub trait Platform: Send + Sync {
     /// Relative pointer movement in pixels.
     fn move_pointer(&self, dx: f64, dy: f64);
     fn button(&self, button: Button, action: ButtonAction);
+    /// Releases any button still held (the phone went away mid-drag).
+    fn release_buttons(&self);
     /// Scroll in pixels; positive `dy` moves the view up (content down), positive
     /// `dx` moves the view left (content right).
     fn scroll(&self, dx: f64, dy: f64);

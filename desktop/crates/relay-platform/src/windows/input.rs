@@ -4,6 +4,7 @@ use super::keys;
 use crate::{Button, ButtonAction, KeyTarget, Modifiers};
 use parking_lot::Mutex;
 use std::mem::size_of;
+use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// Wheel units per pixel of finger movement (120 = one notch ≈ 40 px).
@@ -15,6 +16,9 @@ struct Acc {
     y: f64,
     wheel_x: f64,
     wheel_y: f64,
+    /// Buttons held down (left, right, middle), to release on disconnect.
+    held: [bool; 3],
+    last_down: Option<Instant>,
 }
 
 pub struct Input {
@@ -128,11 +132,47 @@ impl Input {
         };
         let d = mouse(0, 0, 0, down);
         let u = mouse(0, 0, 0, up);
+        let i = button as usize;
+        if action == ButtonAction::DragDown {
+            // Windows turns a second press within the double-click time into
+            // a double click (a title bar would maximize instead of moving),
+            // so a drag that follows a tap waits that time out.
+            let since = self.acc.lock().last_down.map(|t| t.elapsed());
+            let limit = Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }).min(900));
+            if let Some(since) = since.filter(|s| *s < limit) {
+                std::thread::sleep(limit - since + Duration::from_millis(15));
+            }
+        }
+        {
+            let mut a = self.acc.lock();
+            match action {
+                ButtonAction::Down | ButtonAction::DragDown => a.held[i] = true,
+                ButtonAction::Up => a.held[i] = false,
+                _ => {}
+            }
+            if action != ButtonAction::Up {
+                a.last_down = Some(Instant::now());
+            }
+        }
         match action {
-            ButtonAction::Down => send(&[d]),
+            ButtonAction::Down | ButtonAction::DragDown => send(&[d]),
             ButtonAction::Up => send(&[u]),
             ButtonAction::Click => send(&[d, u]),
             ButtonAction::DoubleClick => send(&[d, u, d, u]),
+        }
+    }
+
+    pub fn release_buttons(&self) {
+        let held = std::mem::take(&mut self.acc.lock().held);
+        let ups = [
+            MOUSEEVENTF_LEFTUP,
+            MOUSEEVENTF_RIGHTUP,
+            MOUSEEVENTF_MIDDLEUP,
+        ];
+        for (i, up) in ups.into_iter().enumerate() {
+            if held[i] {
+                send(&[mouse(0, 0, 0, up)]);
+            }
         }
     }
 

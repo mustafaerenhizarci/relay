@@ -507,7 +507,7 @@ private fun Modifier.screenGestures(
                         if (held && !dragging) {
                             // Held, then moved: drag from the cursor.
                             pointTo(vp.cursor)
-                            client.button(MouseButton.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DOWN)
+                            client.button(MouseButton.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DRAG_DOWN)
                             haptics.tick()
                             dragging = true
                         }
@@ -519,7 +519,7 @@ private fun Modifier.screenGestures(
                             val start = vp.toFraction(down.position)
                             if (start != null) {
                                 pointTo(start)
-                                client.button(MouseButton.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DOWN)
+                                client.button(MouseButton.BUTTON_LEFT, ButtonAction.BUTTON_ACTION_DRAG_DOWN)
                                 haptics.tick()
                                 dragging = true
                             }

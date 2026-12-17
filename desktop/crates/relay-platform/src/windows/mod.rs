@@ -30,6 +30,9 @@ impl Platform for WinPlatform {
     fn button(&self, button: Button, action: ButtonAction) {
         self.input.button(button, action);
     }
+    fn release_buttons(&self) {
+        self.input.release_buttons();
+    }
     fn scroll(&self, dx: f64, dy: f64) {
         self.input.scroll(dx, dy);
     }

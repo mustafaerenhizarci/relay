@@ -80,6 +80,8 @@ enum ButtonAction {
   BUTTON_ACTION_DOWN = 1;
   BUTTON_ACTION_UP = 2;
   BUTTON_ACTION_DOUBLE_CLICK = 3;
+  // A press that starts a drag: never part of a double click.
+  BUTTON_ACTION_DRAG_DOWN = 4;
 }
 
 message PointerButton {
