@@ -181,7 +181,7 @@ fun TouchpadScreen(client: RelayClient, settings: TouchSettings, os: HostOs, mod
                 Column(Modifier.alpha(hintAlpha), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Touchpad", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nHold still, then move to drag\nThree-finger swipe for windows and desktops",
+                        "Tap to click · Two fingers to scroll\nTwo-finger tap for right click\nTap, then touch again and move to drag\nThree-finger swipe for windows and desktops",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
