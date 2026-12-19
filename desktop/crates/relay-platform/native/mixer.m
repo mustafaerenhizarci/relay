@@ -12,6 +12,17 @@
 #include <dlfcn.h>
 #include <stdatomic.h>
 
+// Process taps exist from macOS 14.2. (Not @available: that needs a
+// compiler-rt helper Rust's link step doesn't provide.)
+static BOOL has_taps(void) {
+    static BOOL yes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        yes = [[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){14, 2, 0}];
+    });
+    return yes;
+}
+
 static AudioObjectPropertyAddress addr(AudioObjectPropertySelector s) {
     return (AudioObjectPropertyAddress){s, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
 }
@@ -130,7 +141,7 @@ typedef struct {
         }
         AudioHardwareDestroyAggregateDevice(self.aggregate);
     }
-    if (@available(macOS 14.2, *)) {
+    if (has_taps()) {
         if (self.tap) AudioHardwareDestroyProcessTap(self.tap);
     }
     self.tap = 0;
@@ -274,7 +285,7 @@ static NSString *sync_taps(NSArray<RLProc *> *procs) API_AVAILABLE(macos(14.2)) 
 }
 
 static NSString *unsupported(void) {
-    if (@available(macOS 14.2, *)) {
+    if (has_taps()) {
         int p = audio_permission();
         if (p == 1) return @"Allow Relay under System Settings › Privacy & Security › Screen & System Audio Recording, then try again.";
         return nil;
@@ -292,7 +303,7 @@ char *relay_mixer_list(void) {
         res[@"supported"] = why == nil ? @YES : @NO;
         res[@"message"] = why ?: @"";
         res[@"apps"] = apps;
-        if (@available(macOS 14.2, *)) {
+        if (has_taps()) {
             [lock lock];
             NSArray<RLProc *> *procs = processes();
             NSMutableDictionary<NSNumber *, NSNumber *> *playing = [NSMutableDictionary dictionary];
@@ -334,7 +345,7 @@ char *relay_mixer_set(int pid, float level, int muted) {
         setup();
         NSString *why = unsupported();
         if (why) return dup_str(why);
-        if (@available(macOS 14.2, *)) {
+        if (has_taps()) {
             if (audio_permission() == 2 && (muted || level < 0.999f)) request_audio_permission();
             [lock lock];
             RLLevel *l = levels[@(pid)] ?: [RLLevel new];

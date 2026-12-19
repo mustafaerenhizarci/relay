@@ -16,6 +16,7 @@ fn main() {
         .flag("-fobjc-arc")
         .flag("-mmacosx-version-min=11.0")
         .flag("-Wno-unguarded-availability-new")
+        .flag("-Wno-unguarded-availability")
         .compile("relay_mixer");
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=AppKit");
