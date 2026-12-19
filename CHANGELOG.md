@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/mustafaerenhizarci/relay/compare/v0.8.0...v0.8.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* link the per-app volume code in release builds ([823dbb3](https://github.com/mustafaerenhizarci/relay/commit/823dbb3bbdd5baf73e11233f5706be40f995070c))
+
 ## [0.8.0](https://github.com/mustafaerenhizarci/relay/compare/v0.7.2...v0.8.0) (2026-12-19)
 
 
