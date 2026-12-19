@@ -62,6 +62,9 @@ impl Sampler {
                 .unwrap_or_default();
             stats.cpu_cores = self.sys.cpus().len() as u32;
         }
+        if crate::demo::enabled() {
+            crate::demo::dress_stats(&mut stats);
+        }
         stats
     }
 

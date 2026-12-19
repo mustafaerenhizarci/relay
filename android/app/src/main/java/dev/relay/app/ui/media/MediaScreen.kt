@@ -296,7 +296,12 @@ private fun AppMixer(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text("Apps", style = MaterialTheme.typography.titleSmall)
             when {
-                mixer == null -> Hint("Loading…")
+                mixer == null -> {
+                    // Computers before Relay 0.8 never answer.
+                    var slow by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { delay(4000); slow = true }
+                    Hint(if (slow) "Update Relay on the computer to set the volume of each app." else "Loading…")
+                }
                 !mixer.supported -> Hint(mixer.message.ifEmpty { "This computer can't set the volume of single apps." })
                 else -> {
                     if (mixer.message.isNotEmpty()) {
