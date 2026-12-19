@@ -197,6 +197,40 @@ pub trait Capture {
     fn next_frame(&mut self, timeout: std::time::Duration) -> Option<Frame>;
 }
 
+/// What the computer is playing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NowPlaying {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub app_name: String,
+    pub playing: bool,
+    pub duration_secs: f32,
+    pub elapsed_secs: f32,
+    /// Changes when the artwork does; empty without artwork.
+    pub artwork_id: String,
+    /// JPEG or PNG.
+    pub artwork: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+/// One app in the volume mixer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppVolume {
+    pub id: String,
+    pub name: String,
+    pub level: f32,
+    pub muted: bool,
+    pub playing: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MixerState {
+    pub supported: bool,
+    /// Why per-app volume doesn't work, or the last error.
+    pub message: String,
+    pub apps: Vec<AppVolume>,
+}
+
 /// Icon edge length in pixels for [`Platform::app_icon`].
 pub const ICON_SIZE: u32 = 96;
 
@@ -247,6 +281,13 @@ pub trait Platform: Send + Sync {
     ) -> Result<Box<dyn Capture>, String>;
     /// Moves the pointer to global coordinates (dragging if a button is held).
     fn pointer_to(&self, x: f64, y: f64);
+    /// What's playing, if anything.
+    fn now_playing(&self) -> Option<NowPlaying>;
+    /// Apps that play sound, with their volume.
+    fn mixer(&self) -> MixerState;
+    fn set_app_volume(&self, id: &str, level: f32, muted: bool) -> Result<(), String>;
+    /// Icon (PNG, [`ICON_SIZE`]²) for a mixer app id.
+    fn mixer_icon(&self, id: &str) -> Option<Vec<u8>>;
 }
 
 pub fn platform() -> Arc<dyn Platform> {

@@ -31,6 +31,8 @@ import dev.relay.proto.Scroll
 import dev.relay.proto.ServerMessage
 import dev.relay.proto.TextInput
 import dev.relay.proto.VolumeSet
+import dev.relay.proto.WatchMedia
+import dev.relay.proto.AppVolumeSet
 import dev.relay.proto.VolumeStep
 import dev.relay.proto.WatchApps
 import dev.relay.proto.ScreenFrame
@@ -120,6 +122,24 @@ data class ScreenStatus(
 /** One decoded screen frame. */
 class ScreenImage(val bitmap: Bitmap, val displayId: String, val seq: Int)
 
+/** What the computer is playing; [elapsedAt] is when [elapsedSecs] was true (elapsedRealtime). */
+data class NowPlaying(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val appName: String,
+    val playing: Boolean,
+    val durationSecs: Float,
+    val elapsedSecs: Float,
+    val elapsedAt: Long,
+    val artwork: Bitmap?,
+)
+
+/** An app in the computer's volume mixer. */
+data class AppVolume(val id: String, val name: String, val level: Float, val muted: Boolean, val playing: Boolean)
+
+data class Mixer(val supported: Boolean, val message: String, val apps: List<AppVolume>)
+
 /** An app installed on the computer that can be started. */
 data class InstalledApp(val id: String, val name: String)
 
@@ -179,6 +199,16 @@ class RelayClient(
 
     @Volatile private var watchingApps = false
     @Volatile private var watchingStats = false
+    @Volatile private var watchingMedia = false
+
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
+    private var artworkId = ""
+    private var artwork: Bitmap? = null
+    private val _mixer = MutableStateFlow<Mixer?>(null)
+    val mixer: StateFlow<Mixer?> = _mixer.asStateFlow()
+    private val _mixerIcons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val mixerIcons: StateFlow<Map<String, Bitmap>> = _mixerIcons.asStateFlow()
 
     private val _screenStatus = MutableStateFlow<ScreenStatus?>(null)
     val screenStatus: StateFlow<ScreenStatus?> = _screenStatus.asStateFlow()
@@ -382,6 +412,10 @@ class RelayClient(
             _state.value = ConnState.Connected(host)
             if (watchingApps) send { setWatchApps(WatchApps.newBuilder().setEnabled(true)) }
             if (watchingStats) send { setWatchStats(WatchStats.newBuilder().setEnabled(true)) }
+            _mixerIcons.value = emptyMap()
+            artworkId = ""
+            artwork = null
+            if (watchingMedia) send { setWatchMedia(WatchMedia.newBuilder().setEnabled(true)) }
             screenRequest?.let { r -> send { setWatchScreen(r) } }
 
             val writer = launch(Dispatchers.IO) {
@@ -478,6 +512,46 @@ class RelayClient(
                 )
             }
             m.hasScreenFrame() -> onFrame(m.screenFrame)
+            m.hasNowPlaying() -> {
+                val n = m.nowPlaying
+                if (!n.active) {
+                    _nowPlaying.value = null
+                    artworkId = ""
+                    artwork = null
+                } else {
+                    if (n.artworkId != artworkId) {
+                        artworkId = n.artworkId
+                        val bytes = n.artwork.toByteArray()
+                        artwork = if (bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                    _nowPlaying.value = NowPlaying(
+                        title = n.title,
+                        artist = n.artist,
+                        album = n.album,
+                        appName = n.appName,
+                        playing = n.playing,
+                        durationSecs = n.durationSecs,
+                        elapsedSecs = n.elapsedSecs,
+                        elapsedAt = android.os.SystemClock.elapsedRealtime(),
+                        artwork = artwork,
+                    )
+                }
+            }
+            m.hasMixer() -> {
+                val mx = m.mixer
+                val decoded = mx.appsList
+                    .filter { !it.iconPng.isEmpty }
+                    .mapNotNull { a ->
+                        val bytes = a.iconPng.toByteArray()
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { a.id to it }
+                    }
+                if (decoded.isNotEmpty()) _mixerIcons.value += decoded
+                _mixer.value = Mixer(
+                    supported = mx.supported,
+                    message = mx.message,
+                    apps = mx.appsList.map { AppVolume(it.id, it.name, it.level, it.muted, it.playing) },
+                )
+            }
             m.hasInstalled() -> onInstalled(m.installed.appsList.map { InstalledApp(it.id, it.name) })
             m.hasInstalledIcons() -> {
                 val fp = currentFingerprint() ?: return
@@ -557,6 +631,19 @@ class RelayClient(
     }
 
     fun media(action: MediaAction) = send { setMedia(MediaKey.newBuilder().setAction(action)) }
+
+    /** Starts or stops now playing and mixer updates (the media screen is visible). */
+    fun watchMedia(enabled: Boolean) {
+        watchingMedia = enabled
+        send { setWatchMedia(WatchMedia.newBuilder().setEnabled(enabled)) }
+    }
+
+    fun setAppVolume(id: String, level: Float, muted: Boolean) {
+        _mixer.value = _mixer.value?.let { mx ->
+            mx.copy(apps = mx.apps.map { if (it.id == id) it.copy(level = level, muted = muted) else it })
+        }
+        send { setAppVolumeSet(AppVolumeSet.newBuilder().setAppId(id).setLevel(level).setMuted(muted)) }
+    }
 
     /** Starts or stops live CPU / memory figures (the System screen is visible). */
     fun watchStats(enabled: Boolean) {

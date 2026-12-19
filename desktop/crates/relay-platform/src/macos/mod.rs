@@ -4,23 +4,27 @@ mod input;
 mod keys;
 mod launcher;
 mod media;
+mod mixer;
+mod nowplaying;
 mod permissions;
 mod power;
 mod screen;
 
 use crate::{
     AppActionKind, AppInfo, Button, ButtonAction, Capture, DisplayInfo, InstalledApp, KeyTarget,
-    MediaAction, Modifiers, Platform, PowerAction,
+    MediaAction, MixerState, Modifiers, NowPlaying, Platform, PowerAction,
 };
 
 pub struct MacPlatform {
     input: input::Input,
+    now_playing: nowplaying::Reader,
 }
 
 impl MacPlatform {
     pub fn new() -> Self {
         Self {
             input: input::Input::new(),
+            now_playing: nowplaying::Reader::new(),
         }
     }
 }
@@ -119,5 +123,17 @@ impl Platform for MacPlatform {
     }
     fn pointer_to(&self, x: f64, y: f64) {
         self.input.move_to(x, y);
+    }
+    fn now_playing(&self) -> Option<NowPlaying> {
+        self.now_playing.get()
+    }
+    fn mixer(&self) -> MixerState {
+        mixer::list()
+    }
+    fn set_app_volume(&self, id: &str, level: f32, muted: bool) -> Result<(), String> {
+        mixer::set(id, level, muted)
+    }
+    fn mixer_icon(&self, id: &str) -> Option<Vec<u8>> {
+        apps::icon(id)
     }
 }

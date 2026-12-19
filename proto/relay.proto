@@ -45,6 +45,8 @@ message ClientMessage {
     WatchScreen watch_screen = 31;
     ScreenAck screen_ack = 32;
     PointerTo pointer_to = 33;
+    WatchMedia watch_media = 34;
+    AppVolumeSet app_volume_set = 35;
   }
 }
 
@@ -250,6 +252,18 @@ message PointerTo {
   float y = 3;
 }
 
+// Starts or stops NowPlaying and Mixer pushes (while the media screen is open).
+message WatchMedia {
+  bool enabled = 1;
+}
+
+// Sets one app's volume (an id from Mixer). level 1.0 = untouched.
+message AppVolumeSet {
+  string app_id = 1;
+  float level = 2;  // 0.0 ..= 1.0
+  bool muted = 3;
+}
+
 // ---------- PC -> Phone ----------
 
 message ServerMessage {
@@ -269,6 +283,8 @@ message ServerMessage {
     InstalledIcons installed_icons = 21;
     ScreenState screen_state = 22;
     ScreenFrame screen_frame = 23;
+    NowPlaying now_playing = 24;
+    Mixer mixer = 25;
   }
 }
 
@@ -389,6 +405,38 @@ message ScreenFrame {
   bytes jpeg = 3;
   uint32 width = 4;
   uint32 height = 5;
+}
+
+// What the computer is playing. Sent on change while media is watched.
+message NowPlaying {
+  bool active = 1;          // false: nothing is playing (other fields empty)
+  string title = 2;
+  string artist = 3;
+  string album = 4;
+  string app_name = 5;
+  bool playing = 6;
+  float duration_secs = 7;  // 0 if unknown
+  float elapsed_secs = 8;   // at the moment of sending
+  string artwork_id = 9;    // changes when the artwork does
+  // JPEG/PNG; only when artwork_id changed since the last message (empty
+  // with the same id: keep the old picture; empty id: no artwork).
+  bytes artwork = 10;
+}
+
+message AppVolume {
+  string id = 1;
+  string name = 2;
+  float level = 3;
+  bool muted = 4;
+  bool playing = 5;   // producing sound right now
+  bytes icon_png = 6; // once per id per connection
+}
+
+// Apps that play sound, with their own volume.
+message Mixer {
+  bool supported = 1;   // false: this computer can't set per-app volume
+  string message = 2;   // why not / what permission is missing
+  repeated AppVolume apps = 3;
 }
 
 // Icons follow InstalledApps in batches (PNG, 96 px).

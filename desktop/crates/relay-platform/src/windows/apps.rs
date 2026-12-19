@@ -89,7 +89,7 @@ fn pid(hwnd: HWND) -> u32 {
     pid
 }
 
-fn exe_path(pid: u32) -> Option<Vec<u16>> {
+pub(crate) fn exe_path(pid: u32) -> Option<Vec<u16>> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = vec![0u16; 1024];
@@ -105,7 +105,7 @@ fn exe_path(pid: u32) -> Option<Vec<u16>> {
 }
 
 /// The exe's "FileDescription" (e.g. "Google Chrome"), else its file stem.
-fn friendly_name(path: &[u16]) -> String {
+pub(crate) fn friendly_name(path: &[u16]) -> String {
     let stem = {
         let s = String::from_utf16_lossy(&path[..path.len().saturating_sub(1)]);
         std::path::Path::new(&s)
@@ -357,7 +357,11 @@ pub fn list() -> Vec<AppInfo> {
 
 pub fn icon(id: &str) -> Option<Vec<u8>> {
     let hwnd = parse_id(id)?;
-    let path = exe_path(pid(hwnd))?;
+    exe_icon(&exe_path(pid(hwnd))?)
+}
+
+/// The exe's icon as an [`ICON_SIZE`]² PNG; `path` is NUL-terminated UTF-16.
+pub(crate) fn exe_icon(path: &[u16]) -> Option<Vec<u8>> {
     unsafe {
         let mut path_buf = [0u16; 260];
         let n = path.len().min(path_buf.len());
