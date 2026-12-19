@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/mustafaerenhizarci/relay/compare/v0.8.1...v0.9.0) (2026-12-19)
+
+
+### Features
+
+* demo mode, relay://pair links and a hint for older computers ([172630c](https://github.com/mustafaerenhizarci/relay/commit/172630cd20d8c68e939fa5a6423665fdf848482b))
+
 ## [0.8.1](https://github.com/mustafaerenhizarci/relay/compare/v0.8.0...v0.8.1) (2026-12-19)
 
 
