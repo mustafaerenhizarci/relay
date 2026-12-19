@@ -14,7 +14,7 @@ use relay_core::proto::v1::{
 use relay_core::udp_crypto::Opener;
 use relay_platform::{
     AppActionKind, AppInfo, Button, ButtonAction, DisplayInfo, Key, KeyTarget, MediaAction,
-    Modifiers, Platform, PowerAction,
+    MixerState, Modifiers, NowPlaying, Platform, PowerAction,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::collections::HashSet;
@@ -34,6 +34,7 @@ const VOLUME_POLL: Duration = Duration::from_millis(500);
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
 const APPS_POLL: Duration = Duration::from_secs(1);
 const STATS_POLL: Duration = Duration::from_secs(3);
+const MEDIA_POLL: Duration = Duration::from_millis(1500);
 /// Installed-app icons per message (~10 KB each).
 const INSTALLED_ICON_BATCH: usize = 16;
 
@@ -281,6 +282,8 @@ impl Server {
         let mut screen: Option<ScreenStream> = None;
         let mut screens: Vec<DisplayInfo> = Vec::new();
         let mut stats_tick = tokio::time::interval(STATS_POLL);
+        let mut media = MediaWatch::default();
+        let mut media_tick = tokio::time::interval(MEDIA_POLL);
         let mut deadline = Box::pin(tokio::time::sleep(IDLE_TIMEOUT));
 
         loop {
@@ -324,6 +327,27 @@ impl Server {
                                 let x = f64::from(d.x) + f64::from(p.x.clamp(0.0, 1.0)) * f64::from(d.width);
                                 let y = f64::from(d.y) + f64::from(p.y.clamp(0.0, 1.0)) * f64::from(d.height);
                                 self.platform.pointer_to(x, y);
+                            }
+                            continue;
+                        }
+                        Some(C::WatchMedia(w)) => {
+                            media = MediaWatch { enabled: w.enabled, ..MediaWatch::default() };
+                            if w.enabled {
+                                self.push_media(tx, &mut media, None).await;
+                                media_tick.reset();
+                            }
+                            continue;
+                        }
+                        Some(C::AppVolumeSet(v)) => {
+                            let platform = self.platform.clone();
+                            let (id, level, muted) = (v.app_id.clone(), v.level.clamp(0.0, 1.0), v.muted);
+                            let result = tokio::task::spawn_blocking(move || platform.set_app_volume(&id, level, muted))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            if media.enabled {
+                                self.push_media(tx, &mut media, result.err()).await;
+                            } else if let Err(message) = result {
+                                send(tx, msg.id, S::Error(pb::Error { message })).await;
                             }
                             continue;
                         }
@@ -415,6 +439,9 @@ impl Server {
                         stats = Some(sampler);
                         send(tx, 0, S::Stats(sample)).await;
                     }
+                }
+                _ = media_tick.tick(), if media.enabled => {
+                    self.push_media(tx, &mut media, None).await;
                 }
                 _ = apps_tick.tick(), if apps.enabled => {
                     self.push_apps(tx, &mut apps).await;
@@ -514,7 +541,9 @@ impl Server {
             | C::LaunchApp(_)
             | C::WatchScreen(_)
             | C::ScreenAck(_)
-            | C::PointerTo(_) => {}
+            | C::PointerTo(_)
+            | C::WatchMedia(_)
+            | C::AppVolumeSet(_) => {}
         }
         None
     }
@@ -671,10 +700,152 @@ impl Server {
         .await;
     }
 
+    /// Sends NowPlaying and Mixer when they changed. `error` (from setting
+    /// an app's volume) replaces the mixer's message once.
+    async fn push_media(
+        &self,
+        tx: &mpsc::Sender<ServerMessage>,
+        watch: &mut MediaWatch,
+        error: Option<String>,
+    ) {
+        let platform = self.platform.clone();
+        let sent = watch.icons_sent.clone();
+        let Ok((np, mixer, icons)) = tokio::task::spawn_blocking(move || {
+            let np = platform.now_playing();
+            let mixer = platform.mixer();
+            let icons: Vec<Option<Vec<u8>>> = mixer
+                .apps
+                .iter()
+                .map(|a| {
+                    (!sent.contains(&a.id))
+                        .then(|| platform.mixer_icon(&a.id))
+                        .flatten()
+                })
+                .collect();
+            (np, mixer, icons)
+        })
+        .await
+        else {
+            return;
+        };
+
+        if watch.now_playing_changed(&np) {
+            let msg = match &np {
+                None => pb::NowPlaying::default(),
+                Some(n) => {
+                    let art = if n.artwork_id != watch.art_sent {
+                        n.artwork.as_ref().map(|a| a.to_vec()).unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    watch.art_sent = n.artwork_id.clone();
+                    pb::NowPlaying {
+                        active: true,
+                        title: n.title.clone(),
+                        artist: n.artist.clone(),
+                        album: n.album.clone(),
+                        app_name: n.app_name.clone(),
+                        playing: n.playing,
+                        duration_secs: n.duration_secs,
+                        elapsed_secs: n.elapsed_secs,
+                        artwork_id: n.artwork_id.clone(),
+                        artwork: art,
+                    }
+                }
+            };
+            if np.is_none() {
+                watch.art_sent.clear();
+            }
+            watch.now_playing = Some(np);
+            watch.now_playing_at = Some(tokio::time::Instant::now());
+            send(tx, 0, S::NowPlaying(msg)).await;
+        }
+
+        let new_icons = icons.iter().any(Option::is_some);
+        if error.is_some() || new_icons || watch.mixer.as_ref() != Some(&mixer) {
+            let apps = mixer
+                .apps
+                .iter()
+                .zip(icons)
+                .map(|(a, icon)| {
+                    if icon.is_some() {
+                        watch.icons_sent.insert(a.id.clone());
+                    }
+                    pb::AppVolume {
+                        id: a.id.clone(),
+                        name: a.name.clone(),
+                        level: a.level,
+                        muted: a.muted,
+                        playing: a.playing,
+                        icon_png: icon.unwrap_or_default(),
+                    }
+                })
+                .collect();
+            let message = error.clone().unwrap_or_else(|| mixer.message.clone());
+            // Remembering the error-free state makes the next poll resend it.
+            watch.mixer = if error.is_some() {
+                None
+            } else {
+                Some(mixer.clone())
+            };
+            send(
+                tx,
+                0,
+                S::Mixer(pb::Mixer {
+                    supported: mixer.supported,
+                    message,
+                    apps,
+                }),
+            )
+            .await;
+        }
+    }
+
     async fn push_volume(&self, tx: &mpsc::Sender<ServerMessage>, reply_to: u32) -> (f32, bool) {
         let v = self.platform.volume();
         send_volume(tx, reply_to, v).await;
         v
+    }
+}
+
+#[derive(Default)]
+struct MediaWatch {
+    enabled: bool,
+    /// What the phone was last told (None: nothing sent yet).
+    now_playing: Option<Option<NowPlaying>>,
+    now_playing_at: Option<tokio::time::Instant>,
+    art_sent: String,
+    mixer: Option<MixerState>,
+    icons_sent: HashSet<String>,
+}
+
+impl MediaWatch {
+    /// True when the track, state or artwork changed, or playback jumped.
+    fn now_playing_changed(&self, np: &Option<NowPlaying>) -> bool {
+        let Some(last) = &self.now_playing else {
+            return true;
+        };
+        match (last, np) {
+            (None, None) => false,
+            (Some(a), Some(b)) => {
+                let same = a.title == b.title
+                    && a.artist == b.artist
+                    && a.album == b.album
+                    && a.app_name == b.app_name
+                    && a.playing == b.playing
+                    && (a.duration_secs - b.duration_secs).abs() < 0.5
+                    && a.artwork_id == b.artwork_id;
+                let expected = a.elapsed_secs
+                    + if a.playing {
+                        self.now_playing_at
+                            .map_or(0.0, |t| t.elapsed().as_secs_f32())
+                    } else {
+                        0.0
+                    };
+                !same || (expected - b.elapsed_secs).abs() > 2.0
+            }
+            _ => true,
+        }
     }
 }
 

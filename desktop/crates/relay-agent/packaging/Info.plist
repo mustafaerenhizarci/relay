@@ -9,6 +9,8 @@
   <string>Relay listens on your local network so your phone can connect.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>Relay asks macOS to restart, shut down or sign out when you choose it on your phone.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Relay changes the volume of single apps from your phone by routing their sound.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_relayrc._tcp</string>

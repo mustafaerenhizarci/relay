@@ -28,7 +28,8 @@ Control your Mac or Windows PC from your Android phone over your home network: t
 | Start any installed app from the phone | 0.5 |
 | Start at login (switch in the desktop window) | 0.5 |
 | See the computer's screen live and control it by touch | 0.6 |
-| Touchpad: hold to drag, drag lock | 0.6 |
+| Touchpad that feels like a MacBook trackpad: tap-then-drag, inertial scroll | 0.7 |
+| Now playing with artwork and progress; volume of each app on its own | 0.8 |
 | Custom shortcut buttons, presentation mode | later |
 | Send files, Wake-on-LAN | later |
 
@@ -42,7 +43,7 @@ Download the latest assets from [Releases](../../releases):
 
 The desktop builds are not code-signed yet:
 
-- **macOS:** right-click `Relay.app` → **Open** the first time. Then grant **System Settings → Privacy & Security → Accessibility** to Relay (the app shows a shortcut).
+- **macOS:** right-click `Relay.app` → **Open** the first time. Then grant **System Settings → Privacy & Security → Accessibility** to Relay (the app shows a shortcut). Per-app volume (macOS 14.2+) asks once for **Screen & System Audio Recording**.
 - **Windows:** on the SmartScreen prompt choose **More info → Run anyway**, and allow Relay through the firewall on private networks.
 
 Then open Relay on the phone and scan the QR code shown by the desktop app.
