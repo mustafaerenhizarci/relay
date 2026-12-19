@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/mustafaerenhizarci/relay/compare/v0.7.2...v0.8.0) (2026-12-19)
+
+
+### Features
+
+* now playing with artwork and per-app volume ([2e30187](https://github.com/mustafaerenhizarci/relay/commit/2e301879d9a6ddc25efba09261911647038ba2bf))
+
 ## [0.7.2](https://github.com/mustafaerenhizarci/relay/compare/v0.7.1...v0.7.2) (2026-12-17)
 
 
