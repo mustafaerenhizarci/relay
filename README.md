@@ -1,12 +1,30 @@
 # Relay
 
-Control your Mac or Windows PC from your Android phone over your home network: touchpad, keyboard, volume, and (soon) your open apps.
+Control your Mac or Windows PC from your Android phone over your home network: touchpad, keyboard, media and per-app volume, your open apps and a live view of the screen.
+
+**Website:** https://mustafaerenhizarci.github.io/relay/
+
+<p align="center">
+  <img src="docs/assets/demo-media.gif" width="240" alt="Now playing: artwork, progress, play / pause, next">
+  &nbsp;
+  <img src="docs/assets/demo-mixer.gif" width="240" alt="Volume of each app">
+  &nbsp;
+  <img src="docs/assets/demo-screen.gif" width="240" alt="Pointing on the live screen">
+</p>
 
 - **Fast:** pointer movement travels over an encrypted UDP channel, so the cursor doesn't stutter on busy Wi-Fi.
 - **Light:** the desktop agent is a small Rust program that lives in your tray / menu bar.
 - **Private:** LAN only, no cloud, no account. Pairing uses a QR code with certificate pinning, so nobody else on your Wi-Fi can take control.
 
 > Status: early development (`0.x`). See the [design](docs/design/2026-12-15-relay-design.md) and the [changelog](CHANGELOG.md).
+
+## Screenshots
+
+| Touchpad | Now playing | App volumes | Open apps | Screen | System |
+|---|---|---|---|---|---|
+| <img src="docs/assets/touchpad.png" width="150"> | <img src="docs/assets/media.png" width="150"> | <img src="docs/assets/mixer.png" width="150"> | <img src="docs/assets/apps.png" width="150"> | <img src="docs/assets/screen.png" width="150"> | <img src="docs/assets/system.png" width="150"> |
+
+<sub>Recorded against Relay's demo mode (`RELAY_DEMO=1 relay`): a made-up computer, so no real data is shown and phone input changes nothing.</sub>
 
 ## Features
 
