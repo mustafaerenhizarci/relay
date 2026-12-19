@@ -1,5 +1,6 @@
 package dev.relay.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import dev.relay.app.net.ConnState
+import dev.relay.app.net.PairingInfo
 import dev.relay.app.ui.RelayRoot
 import dev.relay.app.ui.theme.RelayTheme
 
@@ -19,6 +21,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) pairFrom(intent)
         setContent {
             RelayTheme {
                 // Surface provides the content color; without it, text that
@@ -28,6 +31,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pairFrom(intent)
+    }
+
+    /** A relay://pair link (the QR code opened by the camera app) pairs right away. */
+    private fun pairFrom(intent: Intent?) {
+        val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        PairingInfo.parse(data)?.let { app.client.pair(it) }
     }
 
     override fun onStart() {

@@ -3,6 +3,7 @@
 
 mod app_state;
 mod autostart;
+mod demo;
 mod discovery;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -39,10 +40,19 @@ fn main() -> Result<()> {
         )
         .init();
 
-    let dir = relay_core::config_dir();
+    let demo = demo::enabled();
+    let dir = if demo {
+        relay_core::config_dir().join("demo")
+    } else {
+        relay_core::config_dir()
+    };
     let identity = Identity::load_or_create(&dir)?;
     let pairing = PairingStore::load(&dir)?;
-    let platform = relay_platform::platform();
+    let mut platform = relay_platform::platform();
+    if demo {
+        tracing::info!("demo mode: made-up data, phone input is ignored");
+        platform = Arc::new(demo::DemoPlatform::new(platform));
+    }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -55,7 +65,11 @@ fn main() -> Result<()> {
     let host = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "0.0.0.0".into());
-    let host_name = app_state::host_name();
+    let host_name = if demo {
+        demo::HOST_NAME.to_string()
+    } else {
+        app_state::host_name()
+    };
     tracing::info!("listening on {host}:{port} (udp {udp_port})");
 
     let has_permission = platform.has_input_permission();
@@ -90,9 +104,10 @@ fn main() -> Result<()> {
     let _mdns = discovery::advertise(port, &host_name, &identity.fingerprint_hex())
         .map_err(|e| tracing::warn!("mDNS advertisement failed: {e:#}"))
         .ok();
-    runtime.spawn(update::run(state.clone()));
-
-    autostart::init();
+    if !demo {
+        runtime.spawn(update::run(state.clone()));
+        autostart::init();
+    }
     run_ui(state, platform)?;
     runtime.shutdown_timeout(Duration::from_millis(200));
     Ok(())
